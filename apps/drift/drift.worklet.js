@@ -41,7 +41,7 @@ class DriftProcessor extends AudioWorkletProcessor {
       damp: 0.6,        // velocity damping per second (lower = longer sustain)
       wind: 0.5,        // 0..1 slow random excitation
       gravity: 0, gx: 0, gy: 0,
-      drive: 2.2, level: 0.8,
+      drive: 1.0, level: 0.8,
       attack: 1.2, release: 3.5,
     };
     Object.assign(this.p, o.params || {});
@@ -57,7 +57,7 @@ class DriftProcessor extends AudioWorkletProcessor {
     this.dc = [0, 0, 0, 0];
     this.blocks = 0;
     this.report = o.report !== false;
-    this.reportEvery = o.reportEvery || 5;
+    this.reportEvery = o.reportEvery || 6;
     this.port.onmessage = (e) => this.onMsg(e.data);
   }
 
@@ -110,7 +110,7 @@ class DriftProcessor extends AudioWorkletProcessor {
 
     const c = p.tension, k = p.hold, d = p.damp;
     const beta = 1.2e-4 * c; // stiffness-proportional damping: high modes die fast, kinks smooth out
-    const G = p.gravity * 400, gx = p.gx, gy = p.gy;
+    const G = p.gravity * 700, gx = p.gx, gy = p.gy;
     const KF = 20000, CF = 140; // finger spring: strong enough to out-pull the loop tension locally
     for (let s = 0; s < SUBSTEPS; s++) {
       for (let i = 0; i < N; i++) {
@@ -179,14 +179,15 @@ class DriftProcessor extends AudioWorkletProcessor {
       v.phL = phL; v.phR = phR; v.lpL = lpL; v.lpR = lpR;
     }
 
-    // Drive, soft clip, DC block.
+    // DC block, then a soft knee that is perfectly clean below 0.6 and only
+    // rounds off rare excursions (the master limiter does the real level control).
     const dc = this.dc, drive = p.drive, lvl = p.level;
     for (let j = 0; j < n; j++) {
-      const yl = Math.tanh(L[j] * drive) * lvl;
-      const ol = yl - dc[0] + 0.995 * dc[1]; dc[0] = yl; dc[1] = ol; L[j] = ol;
+      const xl = L[j] * drive;
+      const ol = xl - dc[0] + 0.995 * dc[1]; dc[0] = xl; dc[1] = ol; L[j] = soft(ol) * lvl;
       if (R !== L) {
-        const yr = Math.tanh(R[j] * drive) * lvl;
-        const or = yr - dc[2] + 0.995 * dc[3]; dc[2] = yr; dc[3] = or; R[j] = or;
+        const xr = R[j] * drive;
+        const or = xr - dc[2] + 0.995 * dc[3]; dc[2] = xr; dc[3] = or; R[j] = soft(or) * lvl;
       }
     }
 
@@ -197,6 +198,14 @@ class DriftProcessor extends AudioWorkletProcessor {
     }
     return true;
   }
+}
+
+// Linear below ±0.6, then a tanh curve that never exceeds ±1.
+function soft(x) {
+  const a = x < 0 ? -x : x;
+  if (a <= 0.6) return x;
+  const y = 0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4);
+  return x < 0 ? -y : y;
 }
 
 // Cubic Hermite read from a wavetable cross-faded between two snapshots.

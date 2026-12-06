@@ -81,3 +81,34 @@ export function registerOffline(swUrl) {
   if (!('serviceWorker' in navigator)) return;
   try { navigator.serviceWorker.register(swUrl).catch(() => {}); } catch {}
 }
+
+/**
+ * Master output stage shared by every instrument:
+ *   input → glue compressor → look-ahead limiter (−1 dBFS ceiling) → mute → destination
+ * Returns { input, mute(on), muted, onMeter }.
+ */
+export async function createMaster(ctx, { ceilingDb = -1 } = {}) {
+  await addWorklet(ctx, new URL('./limiter.worklet.js', import.meta.url).href);
+  const input = new GainNode(ctx);
+  const glue = new DynamicsCompressorNode(ctx, { threshold: -18, knee: 12, ratio: 2.5, attack: 0.01, release: 0.25 });
+  const makeup = new GainNode(ctx, { gain: 1.6 });
+  const limiter = new AudioWorkletNode(ctx, 'limiter', {
+    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+    processorOptions: { ceilingDb, lookahead: 0.003, release: 0.15 },
+  });
+  const muteGain = new GainNode(ctx);
+  input.connect(glue).connect(makeup).connect(limiter).connect(muteGain).connect(ctx.destination);
+  const m = {
+    input, muted: false, meter: { peak: 0, gr: 1 }, ceiling: Math.pow(10, ceilingDb / 20),
+    /** Kill switch: down to silence in ~10 ms (no click); back up over ~250 ms. */
+    mute(on) {
+      m.muted = on;
+      const g = muteGain.gain, t = ctx.currentTime;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.setTargetAtTime(on ? 0 : 1, t, on ? 0.003 : 0.08);
+    },
+  };
+  limiter.port.onmessage = (e) => { m.meter = e.data; };
+  return m;
+}

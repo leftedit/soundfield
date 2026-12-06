@@ -1,4 +1,4 @@
-import { createContext, addWorklet, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
+import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
 import { NOTE_NAMES, SCALES, scaleNotes } from '../../packages/core-audio/scales.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 
@@ -16,6 +16,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     { id: 'bright', label: 'Brightness', min: 0, max: 1, def: 0.7 },
     { id: 'space', label: 'Space', min: 0, max: 1, def: 0.45 },
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
+    { id: 'tiltAmt', label: 'Tilt amount', min: 0, max: 1, def: 0.5 },
   ];
   const DEF = { key: 2, scale: 'Pentatonic major', oct: 2, tilt: true };
   for (const s of SLIDERS) DEF[s.id] = s.def;
@@ -40,19 +41,33 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
   $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct; $('#tilt').checked = S.tilt;
   for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; retune(); save(); });
-  $('#tilt').addEventListener('change', (e) => { S.tilt = e.target.checked; if (S.tilt) askMotion(); apply(); save(); });
+  $('#tilt').addEventListener('change', (e) => { S.tilt = e.target.checked; if (S.tilt) { askMotion(); recentre(); } apply(); save(); });
+
+  // ---------- kill switch ----------
+  function setMute(on) {
+    if (!master) return;
+    master.mute(on);
+    const b = $('#mute');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? 'Muted' : 'Mute';
+    haptic(on ? 20 : 8);
+  }
+  $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });
+  $('#mute').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMute(!master?.muted); } });
+  addEventListener('keydown', (e) => { if (e.key === 'm' || e.key === 'M' || e.key === 'Escape') setMute(e.key === 'Escape' ? true : !master?.muted); });
   $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#calm').addEventListener('click', () => node?.port.postMessage({ type: 'reset' }));
 
   // ---------- audio ----------
-  let ctx = null, node = null, lp = null, dry = null, wet = null;
+  let ctx = null, node = null, lp = null, dry = null, wet = null, master = null;
   let shape = new Float32Array(N), amps = new Float32Array(MAXV), energy = 0;
 
   function params() {
     return {
       tension: S.tension, hold: S.hold, damp: 4 * Math.pow(0.02, S.sustain), wind: S.wind, level: S.volume,
-      gravity: S.tilt ? 0.35 : 0,
+      gravity: S.tilt ? S.tiltAmt * 0.7 : 0,
     };
   }
   function apply() {
@@ -73,9 +88,9 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5 });
       const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);
-      const comp = new DynamicsCompressorNode(ctx, { threshold: -14, ratio: 3, attack: 0.02, release: 0.4 });
+      master = await createMaster(ctx, { ceilingDb: -1 });
       node.connect(lp); lp.connect(dry); lp.connect(conv); conv.connect(wet);
-      dry.connect(comp); wet.connect(comp); comp.connect(ctx.destination);
+      dry.connect(master.input); wet.connect(master.input);
       node.port.onmessage = (e) => { const m = e.data; if (m.type === 'state') { shape = m.x; amps = Float32Array.from(m.amps); energy = m.energy; } };
       apply();
       autoSuspend(ctx);
@@ -88,6 +103,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
         notes.forEach((n, i) => { const d = Math.abs(n.semis - target); if (d < bd) { bd = d; best = i; } });
         if (best >= 0 && !dots[best].on) toggleDot(best, true);
       }
+      $('#mute').disabled = false;
       $('#intro').remove();
       haptic(12);
     } catch (err) {
@@ -134,14 +150,28 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     const D = window.DeviceOrientationEvent;
     if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
   }
-  let lastTilt = 0;
-  window.addEventListener('deviceorientation', (e) => {
-    if (!S.tilt || !node || e.beta == null) return;
+  // Gravity straight from the accelerometer (devicemotion): faster and less
+  // smoothed than the fused orientation angles. Measured relative to how the
+  // phone was held when tilt was switched on, so any comfortable angle is "level".
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent);
+  let neutral = null, tiltX = 0, tiltY = 0, lastTilt = 0, lastMotion = 0;
+  function recentre() { neutral = null; }
+  window.addEventListener('devicemotion', (e) => {
+    const a = e.accelerationIncludingGravity;
+    if (!S.tilt || !node || !a || a.x == null) return;
+    const sgn = IOS ? -1 : 1;
+    // Screen-space gravity: +x right, +y down (screen), in g units.
+    const gx = (-sgn * a.x) / 9.81, gy = (sgn * a.y) / 9.81;
+    if (!neutral) neutral = { x: gx, y: gy };
     const now = performance.now();
-    if (now - lastTilt < 40) return;
+    const dt = lastMotion ? Math.min(0.1, (now - lastMotion) / 1000) : 0.016;
+    lastMotion = now;
+    const k = 1 - Math.exp(-dt / 0.03); // 30 ms smoothing: removes jitter, keeps it quick
+    tiltX += (clamp((gx - neutral.x) * 1.6, -1, 1) - tiltX) * k;
+    tiltY += (clamp((gy - neutral.y) * 1.6, -1, 1) - tiltY) * k;
+    if (now - lastTilt < 15) return;
     lastTilt = now;
-    const gx = clamp((e.gamma || 0) / 45, -1, 1), gy = clamp(((e.beta || 0) - 35) / 45, -1, 1);
-    node.port.postMessage({ type: 'params', params: { gx, gy } });
+    node.port.postMessage({ type: 'params', params: { gx: tiltX, gy: tiltY } });
   });
 
   // ---------- geometry ----------
@@ -265,7 +295,24 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       g.fillStyle = d.on ? '#eef3ee' : '#9fbcb8';
       g.fillText(notes[i].label, x, y + 30);
     }
+    drawMeter();
     requestAnimationFrame(frame);
+  }
+  // Output meter under the top bar: level, the −1 dBFS ceiling, and limiter gain reduction.
+  let meterPeak = 0;
+  function drawMeter() {
+    if (!master) return;
+    const { peak = 0, gr = 1 } = master.meter;
+    meterPeak = Math.max(peak, meterPeak * 0.92);
+    const db = (v) => 20 * Math.log10(Math.max(v, 1e-5));
+    const pos = (d) => clamp((d + 48) / 48, 0, 1); // −48…0 dBFS
+    const x = 14, y = 62, w = 120, h = 4;
+    g.fillStyle = 'rgba(238,243,238,0.12)'; g.fillRect(x, y, w, h);
+    g.fillStyle = master.muted ? 'rgba(238,243,238,0.25)' : '#eef3ee';
+    g.fillRect(x, y, w * pos(db(meterPeak)), h);
+    g.fillStyle = '#ff8a6b'; g.fillRect(x + w * pos(-1) - 1, y - 2, 2, h + 4);
+    const red = -db(gr); // dB of gain reduction
+    if (red > 0.1) { g.fillStyle = 'rgba(255,138,107,0.9)'; g.fillRect(x + w, y + 6, -Math.min(w, red * 10), 3); }
   }
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   requestAnimationFrame(frame);
