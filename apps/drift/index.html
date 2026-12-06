@@ -25,10 +25,6 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1
 button{font:inherit;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:22px;min-height:44px;padding:0 16px;cursor:pointer}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 a{color:var(--dim)}
-.btns{display:flex;gap:8px}
-#mute{min-width:88px;font-weight:600}
-#mute.on{background:var(--acc);color:#2a0f08;border-color:var(--acc)}
-#mute:disabled{opacity:.4}
 #intro{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.05),transparent 60%),var(--bg)}
 #intro .card{max-width:420px}
 #intro h1{font-size:44px;line-height:1.05;margin:0 0 12px;font-weight:600}
@@ -49,8 +45,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .hint{font-size:13px;color:var(--dim);margin:10px 0 0}
 #fx{top:calc(env(safe-area-inset-top) + 76px);bottom:104px}
 :root{--fx-bg:rgba(11,42,44,.55);--fx-grid:rgba(238,243,238,.07);--fx-edge:rgba(238,243,238,.25);--fx-chip:rgba(11,42,44,.85);--on-acc:#2a0f08}
-#tune{width:44px;padding:0;display:grid;place-items:center}
-@media(max-width:440px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 12px}.btns #tune{padding:0}#mute{min-width:76px}}
+@media(max-width:400px){.name small{display:none}}
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}
 </style>
 </head>
@@ -58,8 +53,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Drift instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Drift <small>scanned synthesis v0.5</small></div>
-  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="fxBtn" type="button" aria-controls="fx">FX</button><button id="tune" type="button" aria-controls="sheet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
+  <div class="name">Drift <small>scanned synthesis v0.6</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
 </div>
 
 <section id="fx"></section>

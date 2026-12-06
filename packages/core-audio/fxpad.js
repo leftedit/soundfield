@@ -33,8 +33,7 @@ const CSS = `
 .fxl .ax{position:absolute;left:12px;font-size:13px;color:var(--dim);pointer-events:none}
 .fxl .axX{bottom:10px}.fxl .axY{top:10px}
 .fxl .hold{position:absolute;right:10px;bottom:10px;min-height:40px;font-weight:600;background:var(--fx-chip)}
-.fxl .hold[aria-pressed=true],.fxbtn[aria-pressed=true]{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
-.fxbtn{min-width:52px;font-weight:600}
+.fxl .hold[aria-pressed=true]{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
 `;
 
 export function createFxPad({ button, mount, storageKey, haptic = () => {}, colour = [232, 67, 46], beat = null }) {
@@ -45,7 +44,6 @@ export function createFxPad({ button, mount, storageKey, haptic = () => {}, colo
   try { prog = JSON.parse(localStorage.getItem(storageKey) || '{}').prog || prog; } catch {}
   if (!FX.some((f) => f[0] === prog)) prog = 'lpf';
 
-  button.classList.add('fxbtn');
   button.setAttribute('aria-pressed', 'false');
   mount.classList.add('fxl');
   mount.setAttribute('aria-label', 'Effects pad');

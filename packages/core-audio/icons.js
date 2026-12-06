@@ -1,0 +1,41 @@
+// Round icon buttons for the top bars, shared by the tools.
+//   iconBtn(button, 'mix', 'Mixer')  sets the symbol, spoken label and tooltip.
+//   linkPanel(button, panel)         marks the button as open while the panel is open.
+
+const S = (body) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const SPEAKER = '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke-width="1.4"/>';
+
+export const ICONS = {
+  play: S('<path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="currentColor" stroke-width="1.4"/>'),
+  stop: S('<rect x="6.5" y="6.5" width="11" height="11" rx="1.6" fill="currentColor" stroke-width="1.4"/>'),
+  sound: S(`${SPEAKER}<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`),
+  muted: S(`${SPEAKER}<path d="M16 9.5l5 5M21 9.5l-5 5"/>`),
+  mix: S('<path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="12.5" width="5" height="3.2" rx="1" fill="currentColor"/><rect x="9.5" y="7" width="5" height="3.2" rx="1" fill="currentColor"/><rect x="15.5" y="14.5" width="5" height="3.2" rx="1" fill="currentColor"/>'),
+  fx: S('<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M15 3.5v17M3.5 9h17" stroke-width="1" opacity=".55"/><circle cx="15" cy="9" r="2.6" fill="currentColor" stroke="none"/>'),
+  settings: S('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
+};
+
+const CSS = `
+.ib{width:44px;height:44px;min-height:44px;min-width:0;padding:0;display:grid;place-items:center;border-radius:50%;transition:background .15s,color .15s,border-color .15s}
+.ib svg{display:block}
+.ib[aria-pressed=true],.ib[aria-expanded=true]{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.ib:disabled{opacity:.4}
+.btns{display:flex;align-items:center;gap:6px}
+.btns .sep{width:6px}
+`;
+
+export function iconBtn(btn, icon, label) {
+  if (!document.getElementById('icons-css')) {
+    const st = document.createElement('style'); st.id = 'icons-css'; st.textContent = CSS; document.head.appendChild(st);
+  }
+  btn.classList.add('ib');
+  btn.innerHTML = ICONS[icon];
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+
+export function linkPanel(btn, panel) {
+  const sync = () => btn.setAttribute('aria-expanded', String(panel.classList.contains('open')));
+  new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
+  sync();
+}

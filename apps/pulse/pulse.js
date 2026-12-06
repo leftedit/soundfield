@@ -1,6 +1,7 @@
 import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
+import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 
 {
   const TAU = Math.PI * 2;
@@ -85,6 +86,11 @@ import { createFxPad } from '../../packages/core-audio/fxpad.js';
   $('#tune').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); haptic(10); });
+
+  // ---------- top bar ----------
+  iconBtn($('#stop'), 'stop', 'Stop'); iconBtn($('#mute'), 'sound', 'Mute');
+  iconBtn($('#mixBtn'), 'mix', 'Mixer'); iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings');
+  linkPanel($('#mixBtn'), $('#mix')); linkPanel($('#tune'), $('#sheet'));
 
   // ---------- FX pad ----------
   // Delay and Loop lock to the tempo.
@@ -385,8 +391,7 @@ import { createFxPad } from '../../packages/core-audio/fxpad.js';
     running = on;
     node?.port.postMessage({ type: 'params', params: { running } });
     const b = $('#stop');
-    b.textContent = running ? 'Stop' : 'Play';
-    b.setAttribute('aria-pressed', String(!running));
+    iconBtn(b, running ? 'stop' : 'play', running ? 'Stop' : 'Play');
     b.classList.toggle('on', !running);
     haptic(running ? 10 : 18);
   }
@@ -398,7 +403,7 @@ import { createFxPad } from '../../packages/core-audio/fxpad.js';
     if (!master) return;
     master.mute(on);
     const b = $('#mute');
-    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Muted' : 'Mute';
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); iconBtn(b, on ? 'muted' : 'sound', on ? 'Unmute' : 'Mute');
     haptic(on ? 20 : 8);
   }
   $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });

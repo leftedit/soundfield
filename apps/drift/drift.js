@@ -2,6 +2,7 @@ import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoS
 import { NOTE_NAMES, SCALES, scaleNotes } from '../../packages/core-audio/scales.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
+import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 
 {
   const N = 128, MAXV = 8, DOTS = 10, TAU = Math.PI * 2;
@@ -51,7 +52,7 @@ import { createFxPad } from '../../packages/core-audio/fxpad.js';
     const b = $('#mute');
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? 'Muted' : 'Mute';
+    iconBtn(b, on ? 'muted' : 'sound', on ? 'Unmute' : 'Mute');
     haptic(on ? 20 : 8);
   }
   $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });
@@ -60,6 +61,10 @@ import { createFxPad } from '../../packages/core-audio/fxpad.js';
   $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#calm').addEventListener('click', () => node?.port.postMessage({ type: 'reset' }));
+
+  // ---------- top bar ----------
+  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings');
+  linkPanel($('#tune'), $('#sheet'));
 
   // ---------- FX pad ----------
   const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'drift.fx', haptic, colour: [255, 138, 107] });
