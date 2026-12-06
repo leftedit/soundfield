@@ -101,7 +101,29 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     hat: { label: 'Hi-hat', base: BASE.hat },
     shaker: { label: 'Shaker', base: BASE.shaker },
     clap: { label: 'Clap', base: BASE.clap },
+    // 808-style and 707-style kits. base: measured loudness, with the same trims as above
+    // (bass boosted for phone speakers, bright noise trimmed).
+    bd8: { label: 'Kick', short: 'Kick', kit: '808', base: 0.5 },
+    sd8: { label: 'Snare', short: 'Snare', kit: '808', base: 0.3 },
+    cp8: { label: 'Clap', short: 'Clap', kit: '808', base: 0.67 },
+    ch8: { label: 'Closed hat', short: 'C hat', kit: '808', base: 3.8 },
+    oh8: { label: 'Open hat', short: 'O hat', kit: '808', base: 2.25 },
+    cb8: { label: 'Cowbell', short: 'Bell', kit: '808', base: 0.6 },
+    rs8: { label: 'Rimshot', short: 'Rim', kit: '808', base: 0.51 },
+    cl8: { label: 'Clave', short: 'Clave', kit: '808', base: 0.5 },
+    lt8: { label: 'Low tom', short: 'Tom', kit: '808', base: 0.44 },
+    bd7: { label: 'Kick', short: 'Kick', kit: '707', base: 0.58 },
+    sd7: { label: 'Snare', short: 'Snare', kit: '707', base: 0.29 },
+    cp7: { label: 'Clap', short: 'Clap', kit: '707', base: 0.51 },
+    ch7: { label: 'Closed hat', short: 'C hat', kit: '707', base: 0.43 },
+    oh7: { label: 'Open hat', short: 'O hat', kit: '707', base: 0.27 },
+    cb7: { label: 'Cowbell', short: 'Bell', kit: '707', base: 0.6 },
+    rs7: { label: 'Rimshot', short: 'Rim', kit: '707', base: 0.58 },
+    tb7: { label: 'Tambourine', short: 'Tamb', kit: '707', base: 0.18 },
+    tm7: { label: 'Tom', short: 'Tom', kit: '707', base: 0.45 },
   };
+  const GROUPS = [['Pulse', ['kick', 'hat', 'shaker', 'clap']], ['808-style', ['bd8', 'sd8', 'cp8', 'ch8', 'oh8', 'cb8', 'rs8', 'cl8', 'lt8']],
+    ['707-style', ['bd7', 'sd7', 'cp7', 'ch7', 'oh7', 'cb7', 'rs7', 'tb7', 'tm7']]];
   const MIN_DB = -40; // fader bottom = silent
   const dbToGain = (db) => (db <= MIN_DB ? 0 : Math.pow(10, db / 20));
   const bodyGain = (b) => (VOICES[b.voice]?.base ?? 0.5) * dbToGain(b.db);
@@ -180,7 +202,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       <div class="meter" aria-hidden="true"><i id="mt-${id}"></i></div></div>`;
   }
   function renderMixer() {
-    const opts = Object.keys(VOICES).map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('');
+    const opts = GROUPS.map(([g, list]) => `<optgroup label="${g}">${list.map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('')}</optgroup>`).join('');
     const speedOpts = SPEEDS.map(([, l], k) => `<option value="${k}">×${l}</option>`).join('');
     $('#channels').innerHTML = bodies.map((b, i) => `
       <div class="strip" id="ch${i}">
@@ -243,7 +265,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       m.setAttribute('aria-pressed', String(muted[i]));
       $('#so' + i).setAttribute('aria-pressed', String(solo[i]));
       $('#ch' + i).classList.toggle('off', !audible(i));
-      $('#nm' + i).textContent = SHORT[b.voice] || b.voice;
+      const vv = VOICES[b.voice] || {};
+      $('#nm' + i).innerHTML = `<small>${vv.kit || 'Pulse'}</small>${vv.short || SHORT[b.voice] || b.voice}`;
       $('#lo' + i).textContent = fmtDb(b.db);
       placeFader('l' + i, b.db);
       const pan = b.pan || 0;

@@ -30,7 +30,41 @@ const VOICES = {
   hat:    { kind: 'noise', mode: 'hp', fc: 7500, q: 0.8, dec: 0.045, att: 0 },
   shaker: { kind: 'noise', mode: 'bp', fc: 5200, q: 1.1, dec: 0.08, att: 0.012 },
   clap:   { kind: 'clap', fc: 1300, q: 1.4 },
+
+  // Drum-machine voices ('drum'): up to two pitched tones, filtered noise, and a "metal" bank of
+  // square oscillators, mixed then optionally driven and bit-reduced.
+  // 808-style: analog circuits (bridged-T resonators, six detuned squares for the cymbals).
+  bd8: { kind: 'drum', tones: [{ f: 49, sweep: 0.6, sweepT: 0.012, dec: 0.55, amp: 1 }], noise: { mode: 'lp', fc: 3000, q: 0.7, dec: 0.002, amp: 0.3 }, drive: 1.2 },
+  sd8: { kind: 'drum', tones: [{ f: 185, sweep: 0.15, sweepT: 0.01, dec: 0.11, amp: 0.7 }, { f: 330, sweep: 0.1, sweepT: 0.01, dec: 0.06, amp: 0.4 }], noise: { mode: 'hp', fc: 1800, q: 0.7, dec: 0.16, amp: 0.8 } },
+  cp8: { kind: 'drum', noise: { mode: 'bp', fc: 1100, q: 1.2, bursts: [0, 10, 21, 32], burstDec: 3.5, tail: 0.6, tailDec: 110, amp: 1.6 } },
+  ch8: { kind: 'drum', metal: { freqs: [205.3, 304.4, 369.6, 522.7, 540, 800], fc: 8000, q: 0.8, hp: 6500, dec: 0.045, amp: 1.4 } },
+  oh8: { kind: 'drum', metal: { freqs: [205.3, 304.4, 369.6, 522.7, 540, 800], fc: 8000, q: 0.8, hp: 6500, dec: 0.38, amp: 1.4 } },
+  cb8: { kind: 'drum', metal: { freqs: [540, 800], fc: 2640, q: 2, hp: 300, dec: 0.015, dec2: 0.28, mix2: 0.4, amp: 1.2 } },
+  rs8: { kind: 'drum', tones: [{ f: 455, dec: 0.012, amp: 0.6 }, { f: 1667, dec: 0.01, amp: 0.8 }], noise: { mode: 'hp', fc: 5000, q: 0.7, dec: 0.004, amp: 0.3 }, drive: 2.5 },
+  cl8: { kind: 'drum', tones: [{ f: 2500, dec: 0.025, amp: 1 }] },
+  lt8: { kind: 'drum', tones: [{ f: 95, sweep: 0.25, sweepT: 0.05, dec: 0.3, amp: 1 }], noise: { mode: 'lp', fc: 2500, q: 0.7, dec: 0.03, amp: 0.15 } },
+  // 707-style: the 707 played short 6-bit recordings, so these are punchier and bit-reduced.
+  bd7: { kind: 'drum', tones: [{ f: 58, sweep: 2.2, sweepT: 0.008, dec: 0.22, amp: 1 }], noise: { mode: 'bp', fc: 3500, q: 0.8, dec: 0.006, amp: 0.6 }, drive: 1.8, crush: 64 },
+  sd7: { kind: 'drum', tones: [{ f: 210, sweep: 0.4, sweepT: 0.006, dec: 0.07, amp: 0.7 }, { f: 340, dec: 0.05, amp: 0.35 }], noise: { mode: 'bp', fc: 5000, q: 0.6, dec: 0.2, amp: 1 }, drive: 1.5, crush: 64 },
+  cp7: { kind: 'drum', noise: { mode: 'bp', fc: 1500, q: 1, bursts: [0, 8, 16, 25], burstDec: 3, tail: 0.7, tailDec: 140, amp: 1.6 }, crush: 64 },
+  ch7: { kind: 'drum', metal: { freqs: [317, 471, 593, 781, 1021, 1355], fc: 9000, q: 0.9, hp: 7500, dec: 0.06, amp: 2.6 }, noise: { mode: 'hp', fc: 9000, q: 0.7, dec: 0.05, amp: 1 }, crush: 64 },
+  oh7: { kind: 'drum', metal: { freqs: [317, 471, 593, 781, 1021, 1355], fc: 9000, q: 0.9, hp: 7500, dec: 0.45, amp: 2.6 }, noise: { mode: 'hp', fc: 9000, q: 0.7, dec: 0.35, amp: 1 }, crush: 64 },
+  cb7: { kind: 'drum', metal: { freqs: [587, 845], fc: 2800, q: 2.5, hp: 300, dec: 0.012, dec2: 0.18, mix2: 0.4, amp: 1.2 }, crush: 64 },
+  rs7: { kind: 'drum', tones: [{ f: 520, dec: 0.01, amp: 0.6 }, { f: 1800, dec: 0.008, amp: 0.8 }], noise: { mode: 'hp', fc: 5000, q: 0.7, dec: 0.006, amp: 0.35 }, drive: 2, crush: 64 },
+  tb7: { kind: 'drum', noise: { mode: 'bp', fc: 8000, q: 1.5, bursts: [0, 30, 55], burstDec: 25, tail: 0.4, tailDec: 120, amp: 1.4 }, crush: 64 },
+  tm7: { kind: 'drum', tones: [{ f: 120, sweep: 0.4, sweepT: 0.03, dec: 0.25, amp: 1 }], noise: { mode: 'lp', fc: 3000, q: 0.7, dec: 0.02, amp: 0.2 }, crush: 64 },
 };
+
+// Topology-preserving state-variable filter; tick() leaves lp/bp/hp on the object (no allocation).
+function mkSvf(fc, q) {
+  const g = Math.tan(Math.PI * Math.min(fc, sampleRate * 0.45) / sampleRate), k = 1 / q, a1 = 1 / (1 + g * (g + k));
+  return { a1, a2: g * a1, a3: g * g * a1, k, ic1: 0, ic2: 0, lp: 0, bp: 0, hp: 0 };
+}
+function svfTick(f, x) {
+  const v3 = x - f.ic2, v1 = f.a1 * f.ic1 + f.a2 * v3, v2 = f.ic2 + f.a2 * f.ic1 + f.a3 * v3;
+  f.ic1 = 2 * v1 - f.ic1; f.ic2 = 2 * v2 - f.ic2;
+  f.lp = v2; f.bp = v1; f.hp = x - f.k * v1 - v2;
+}
 
 class Body {
   constructor() {
@@ -59,12 +93,62 @@ class Body {
         const w = TAU * f / sampleRate, r = Math.exp(-1 / (v.decs[k] * sampleRate));
         this.a1[k] = 2 * r * Math.cos(w); this.a2[k] = r * r; this.sw[k] = Math.sin(w);
       }
+    } else if (v.kind === 'drum') {
+      this.tph = new Float64Array(2); this.mph = new Float64Array(6);
+      for (let k = 0; k < 6; k++) this.mph[k] = Math.random();
+      if (v.noise) { this.nf = mkSvf(v.noise.fc, v.noise.q); this.nhp = mkSvf(v.noise.fc * 0.5, 0.7); }
+      if (v.metal) { this.mf = mkSvf(v.metal.fc, v.metal.q); this.mhp = mkSvf(v.metal.hp, 0.7); }
     } else if (v.kind === 'noise' || v.kind === 'clap') {
       const g = Math.tan(Math.PI * Math.min(v.fc, sampleRate * 0.45) / sampleRate), k = 1 / v.q;
       this.sa1 = 1 / (1 + g * (g + k)); this.sa2 = g * this.sa1; this.sa3 = g * this.sa2; this.sk = k;
     }
   }
-  strike(vel) { this.t = 0; this.amp = vel; this.kph = 0; }
+  strike(vel) { this.t = 0; this.amp = vel; this.kph = 0; if (this.tph) this.tph.fill(0); }
+
+  // One sample of a drum-machine voice at time t (samples since the strike), peak about 1.
+  drum(v, t, sr) {
+    let s = 0;
+    if (v.tones) {
+      for (let k = 0; k < v.tones.length; k++) {
+        const tn = v.tones[k];
+        const f = tn.f * (1 + (tn.sweep || 0) * Math.exp(-t / ((tn.sweepT || 0.01) * sr)));
+        let ph = this.tph[k] + f / sr; if (ph >= 1) ph -= 1; this.tph[k] = ph;
+        s += Math.sin(TAU * ph) * Math.exp(-t / (tn.dec * sr)) * tn.amp;
+      }
+      s *= Math.min(1, t / (0.0003 * sr)); // a fraction of a millisecond, so the start does not click
+    }
+    if (v.noise) {
+      const nz = v.noise, ms = t / sr * 1000;
+      let env;
+      if (nz.bursts) {
+        env = 0;
+        for (let q = 0; q < nz.bursts.length; q++) { const o = nz.bursts[q]; if (ms >= o) env += Math.exp(-(ms - o) / nz.burstDec); }
+        env = env * (1 - nz.tail) + Math.exp(-ms / nz.tailDec) * nz.tail;
+      } else {
+        env = Math.exp(-t / (nz.dec * sr));
+        if (nz.att) env *= Math.min(1, t / (nz.att * sr));
+      }
+      if (env > 1e-5) {
+        const f = this.nf; svfTick(f, (Math.random() * 2 - 1) * env);
+        let y = nz.mode === 'hp' ? f.hp : nz.mode === 'lp' ? f.lp : f.bp * 1.6;
+        if (nz.mode === 'bp') { svfTick(this.nhp, y); y = this.nhp.hp; }
+        s += y * nz.amp;
+      }
+    }
+    if (v.metal) {
+      const m = v.metal, fr = m.freqs, ph = this.mph;
+      let x = 0;
+      for (let k = 0; k < fr.length; k++) { let p = ph[k] + fr[k] / sr; if (p >= 1) p -= 1; ph[k] = p; x += p < 0.5 ? 1 : -1; }
+      x /= fr.length;
+      let env = Math.exp(-t / (m.dec * sr));
+      if (m.dec2) env = env * (1 - m.mix2) + Math.exp(-t / (m.dec2 * sr)) * m.mix2;
+      svfTick(this.mf, x); svfTick(this.mhp, this.mf.bp);
+      s += this.mhp.hp * env * m.amp;
+    }
+    if (v.drive) s = Math.tanh(s * v.drive) / Math.tanh(v.drive);
+    if (v.crush) s = Math.round(s * v.crush) / v.crush;
+    return s;
+  }
 
   // Render this voice into L/R from sample `start`, triggering at `trig` (-1 = no trigger).
   render(L, R, n, trig) {
@@ -80,6 +164,8 @@ class Body {
         this.kph += f / sr; if (this.kph > 1) this.kph -= 1;
         s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * sr)) * a * Math.min(1, t / (0.002 * sr));
         if (v.click && t < sr * 0.004) s += (Math.random() * 2 - 1) * Math.exp(-t / (0.0015 * sr)) * v.click * a;
+      } else if (v.kind === 'drum') {
+        s = this.drum(v, t, sr) * a;
       } else if (v.kind === 'drone') {
         // Swelling drone: each strike swells the level up (no restart click), then it fades slowly.
         const tgt = t < v.hold * sr ? a : 0;
