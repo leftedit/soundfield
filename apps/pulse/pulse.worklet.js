@@ -13,7 +13,13 @@ const TAU = Math.PI * 2;
 const CLAP_OFFS = [0, 9, 18]; // ms between the hand-claps in one clap
 
 const VOICES = {
-  kick:   { kind: 'kick', dec: 0.32 },
+  // Soft, ambient voices (the default "Sparse" pattern).
+  thump:  { kind: 'kick', dec: 0.7, sweep: 0.6, sweepT: 0.04, click: 0 },
+  bowl:   { kind: 'modal', ratios: [1, 2.71, 5.15, 8.4], decs: [4, 2.5, 1.4, 0.8], amps: [1, 0.5, 0.25, 0.12], noise: 0, soft: 0.006 },
+  drop:   { kind: 'drop', rise: 0.7, riseT: 0.018, dec: 0.22 },
+  brush:  { kind: 'noise', mode: 'bp', fc: 2800, q: 0.7, dec: 0.14, att: 0.035 },
+  // Brighter, punchier voices.
+  kick:   { kind: 'kick', dec: 0.32, sweep: 2.5, sweepT: 0.025, click: 0.25 },
   tom:    { kind: 'modal', ratios: [1, 1.59, 2.14, 2.3], decs: [0.45, 0.25, 0.18, 0.15], amps: [1, 0.5, 0.3, 0.2], noise: 0.004 },
   bell:   { kind: 'modal', ratios: [1, 2.756, 5.404, 8.933], decs: [1.3, 0.6, 0.3, 0.15], amps: [1, 0.45, 0.22, 0.1], noise: 0 },
   wood:   { kind: 'modal', ratios: [1, 2.57, 4.1], decs: [0.07, 0.045, 0.03], amps: [1, 0.4, 0.2], noise: 0.001 },
@@ -64,12 +70,22 @@ class Body {
       const t = this.t, a = this.amp;
       let s = 0;
       if (v.kind === 'kick') {
-        const f = this.freq * (1 + 2.5 * Math.exp(-t / (0.025 * sr)));
+        const f = this.freq * (1 + v.sweep * Math.exp(-t / (v.sweepT * sr)));
         this.kph += f / sr; if (this.kph > 1) this.kph -= 1;
-        s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * sr)) * a;
-        if (t < sr * 0.004) s += (Math.random() * 2 - 1) * Math.exp(-t / (0.0015 * sr)) * 0.25 * a;
+        s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * sr)) * a * Math.min(1, t / (0.002 * sr));
+        if (v.click && t < sr * 0.004) s += (Math.random() * 2 - 1) * Math.exp(-t / (0.0015 * sr)) * v.click * a;
+      } else if (v.kind === 'drop') {
+        // Water drop: a sine that glides upward as it fades.
+        const f = this.freq * (1 + v.rise * (1 - Math.exp(-t / (v.riseT * sr))));
+        this.kph += f / sr; if (this.kph > 1) this.kph -= 1;
+        s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * sr)) * Math.min(1, t / (0.002 * sr)) * a;
       } else if (v.kind === 'modal') {
-        let x = t === 0 ? a : 0;
+        let x;
+        if (v.soft) {
+          // Soft mallet: spread the strike over a few ms (raised cosine), which rounds off the highs.
+          const N = v.soft * sr;
+          x = t < N ? a * (1 - Math.cos(TAU * t / N)) / N : 0;
+        } else x = t === 0 ? a : 0;
         if (v.noise && t < v.noise * sr) x += (Math.random() * 2 - 1) * a * 0.2;
         for (let k = 0; k < this.a1.length; k++) {
           const y = this.a1[k] * this.y1[k] - this.a2[k] * this.y2[k] + x * this.sw[k] * v.amps[k];

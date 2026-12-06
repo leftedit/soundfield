@@ -36,7 +36,8 @@ Every body is pulled toward its slot on a shared tempo clock Φ:
 | Tap a ring | Mute / unmute that body |
 | Pinch (two fingers) | Pinch in = more pull (tighter), spread = looser |
 | Bottom strips | Pull and Drift, absolute |
-| Tune sheet | Pattern preset, tempo, key/scale, volume, space, sync offset |
+| Drag the centre up/down | Tempo |
+| Tune sheet | Pattern, number of circles (1–8), tempo, key/scale, volume, space, sync offset |
 
 ## Sounds (all synthesised, no samples)
 Kick (pitch-swept sine), clap (noise bursts), hat and shaker (filtered noise),

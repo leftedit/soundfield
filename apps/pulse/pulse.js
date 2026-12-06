@@ -9,14 +9,25 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 
   // ---------- patterns ----------
   // r: speed as a ratio of the beat; off: slot offset in cycles; deg/oct: scale degree for tonal voices.
+  // Bodies are listed in order of importance: the Circles setting keeps the first N.
   const PRESETS = {
+    'Sparse': [
+      { voice: 'thump', r: 0.5, off: 0, gain: 0.9, pan: 0, freq: 46 },
+      { voice: 'bowl', r: 0.25, off: 0.125, gain: 0.32, pan: -0.25, deg: 0, oct: 3 },
+      { voice: 'drop', r: 0.75, off: 0.25, gain: 0.22, pan: 0.35, deg: 2, oct: 5 },
+      { voice: 'brush', r: 1, off: 0.5, gain: 0.16, pan: -0.4 },
+      { voice: 'bell', r: 1 / 3, off: 0.5, gain: 0.2, pan: 0.5, deg: 4, oct: 4 },
+      { voice: 'tom', r: 0.375, off: 0, gain: 0.38, pan: -0.15, deg: 0, oct: 2 },
+      { voice: 'bowl', r: 0.2, off: 0.6, gain: 0.26, pan: 0.2, deg: 1, oct: 3 },
+      { voice: 'wood', r: 1.5, off: 0, gain: 0.16, pan: -0.55, freq: 700 },
+    ],
     'Polyrhythm': [
       { voice: 'kick', r: 1, off: 0, gain: 1.0, pan: 0, freq: 52 },
       { voice: 'clap', r: 0.5, off: 0.5, gain: 0.55, pan: 0.1 },
       { voice: 'hat', r: 2, off: 0, gain: 0.32, pan: -0.35 },
-      { voice: 'shaker', r: 4, off: 0, gain: 0.2, pan: 0.4 },
-      { voice: 'tom', r: 0.75, off: 0, gain: 0.7, pan: -0.2, deg: 0, oct: 2 },
       { voice: 'bell', r: 1.5, off: 0.25, gain: 0.3, pan: 0.3, deg: 2, oct: 4 },
+      { voice: 'tom', r: 0.75, off: 0, gain: 0.7, pan: -0.2, deg: 0, oct: 2 },
+      { voice: 'shaker', r: 4, off: 0, gain: 0.2, pan: 0.4 },
       { voice: 'wood', r: 1.25, off: 0, gain: 0.4, pan: -0.5, freq: 880 },
       { voice: 'bell', r: 2 / 3, off: 0.5, gain: 0.26, pan: 0.55, deg: 4, oct: 4 },
     ],
@@ -24,9 +35,9 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       { voice: 'kick', r: 1, off: 0, gain: 1.0, pan: 0, freq: 52 },
       { voice: 'clap', r: 0.5, off: 0.5, gain: 0.55, pan: 0.1 },
       { voice: 'hat', r: 2, off: 0.5, gain: 0.32, pan: -0.35 },
+      { voice: 'bell', r: 1, off: 0.75, gain: 0.28, pan: 0.3, deg: 3, oct: 4 },
       { voice: 'shaker', r: 4, off: 0, gain: 0.18, pan: 0.4 },
       { voice: 'tom', r: 0.5, off: 0.75, gain: 0.6, pan: -0.2, deg: 0, oct: 2 },
-      { voice: 'bell', r: 1, off: 0.75, gain: 0.28, pan: 0.3, deg: 3, oct: 4 },
       { voice: 'wood', r: 2, off: 0.25, gain: 0.32, pan: -0.5, freq: 880 },
       { voice: 'bell', r: 0.25, off: 0.375, gain: 0.26, pan: 0.55, deg: 1, oct: 4 },
     ],
@@ -42,24 +53,25 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 
   // ---------- settings ----------
   const SLIDERS = [
-    { id: 'bpm', label: 'Tempo', min: 50, max: 180, def: 96, fmt: (v) => Math.round(v) },
+    { id: 'count', label: 'Circles', min: 1, max: 8, step: 1, def: 4, fmt: (v) => Math.round(v) },
+    { id: 'bpm', label: 'Tempo', min: 40, max: 180, step: 1, def: 72, fmt: (v) => Math.round(v) },
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8, fmt: (v) => Math.round(v * 100) },
-    { id: 'space', label: 'Space', min: 0, max: 1, def: 0.25, fmt: (v) => Math.round(v * 100) },
+    { id: 'space', label: 'Space', min: 0, max: 1, def: 0.5, fmt: (v) => Math.round(v * 100) },
     { id: 'sync', label: 'Sync', min: -80, max: 80, def: 0, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + 'ms' },
   ];
-  const DEF = { preset: 'Polyrhythm', key: 2, scale: 'Pentatonic minor', pull: 0.6, drift: 0.3 };
+  const DEF = { preset: 'Sparse', key: 2, scale: 'Pentatonic minor', pull: 0.7, drift: 0.15 };
   for (const s of SLIDERS) DEF[s.id] = s.def;
   let S = { ...DEF };
-  try { Object.assign(S, JSON.parse(localStorage.getItem('pulse.v0') || '{}')); } catch {}
+  try { Object.assign(S, JSON.parse(localStorage.getItem('pulse.v1') || '{}')); } catch {}
   if (!PRESETS[S.preset]) S.preset = DEF.preset;
-  const save = () => { try { localStorage.setItem('pulse.v0', JSON.stringify(S)); } catch {} };
+  const save = () => { try { localStorage.setItem('pulse.v1', JSON.stringify(S)); } catch {} };
 
   $('#sliders').innerHTML = SLIDERS.map((s) =>
-    `<div class="row"><label for="s-${s.id}">${s.label}</label><input id="s-${s.id}" type="range" min="${s.min}" max="${s.max}" step="${(s.max - s.min) / 200}"><output id="o-${s.id}"></output></div>`).join('');
+    `<div class="row"><label for="s-${s.id}">${s.label}</label><input id="s-${s.id}" type="range" min="${s.min}" max="${s.max}" step="${s.step || (s.max - s.min) / 200}"><output id="o-${s.id}"></output></div>`).join('');
   for (const s of SLIDERS) {
     const el = $('#s-' + s.id);
     el.value = S[s.id]; $('#o-' + s.id).textContent = s.fmt(S[s.id]);
-    el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); apply(); save(); });
+    el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); if (s.id === 'count') loadPreset(); else apply(); save(); });
   }
   $('#preset').innerHTML = Object.keys(PRESETS).map((n) => `<option>${n}</option>`).join('');
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
@@ -84,7 +96,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   }
   function bodyList() { return bodies.map((b, i) => ({ ...b, freq: freqOf(b), muted: muted[i] })); }
   function loadPreset() {
-    bodies = PRESETS[S.preset].map((b) => ({ ...b }));
+    bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b) => ({ ...b }));
     muted = bodies.map(() => false);
     flash = bodies.map(() => 0); prevDisp = bodies.map(() => null);
     node?.port.postMessage({ type: 'bodies', list: bodyList() });
@@ -143,12 +155,13 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   const cv = $('#stage'), g = cv.getContext('2d');
   let W = 0, H = 0, cx = 0, cy = 0, rIn = 0, rOut = 0;
   const STRIP = 52;
+  const GAP = 72; // keep the strips clear of Android's bottom gesture area
   function layout() {
     const DPR = Math.min(2, devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    const top = 70, bottom = STRIP * 2 + 12, avail = H - top - bottom;
+    const top = 70, bottom = STRIP * 2 + 12 + GAP, avail = H - top - bottom;
     const m = Math.min(W, avail);
     cx = W / 2; cy = top + avail / 2;
     rOut = 0.47 * m; rIn = 0.17 * m;
@@ -164,7 +177,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     return bd < Math.max(18, step() * 0.6) ? best : -1;
   }
   const phaseAt = (x, y) => { let a = Math.atan2(y - cy, x - cx) + Math.PI / 2; a /= TAU; return a - Math.floor(a); };
-  const stripAt = (y) => (y > H - STRIP * 2 - 6 ? (y > H - STRIP - 3 ? 1 : 0) : -1); // 0 = pull, 1 = drift
+  const stripTop = (k) => H - GAP - STRIP * (2 - k) - 6 + 3;
+  const stripAt = (y) => { for (let k = 0; k < 2; k++) if (y >= stripTop(k) - 3 && y < stripTop(k) + STRIP) return k; return -1; }; // 0 = pull, 1 = drift
 
   // ---------- touch ----------
   let pinch = null;
@@ -183,8 +197,9 @@ import { Gestures } from '../../packages/gesture/gesture.js';
         pinch = { d0: Math.max(40, pr.dist), pull0: S.pull };
         return;
       }
+      if (Math.hypot(p.x - cx, p.y - cy) < rIn * 0.85) { p.data = { kind: 'tempo', y0: p.y, bpm0: S.bpm, tick: Math.round(S.bpm / 2) }; haptic(5); return; }
       const ring = ringAt(p.x, p.y);
-      if (ring < 0) { p.data.kind = 'none'; return; }
+      if (ring < 0 || p.y > stripTop(0) - 6) { p.data.kind = 'none'; return; }
       p.data = { kind: 'ring', ring, moved: false, t0: performance.now(), last: null };
     },
     onMove(p) {
@@ -193,6 +208,13 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       if (k === 'pinch' && pinch) {
         const pr = gest.pair();
         if (pr) { S.pull = clamp(pinch.pull0 * Math.pow(pinch.d0 / pr.dist, 1.3), 0, 1); apply(); }
+        return;
+      }
+      if (k === 'tempo') {
+        S.bpm = clamp(Math.round(p.data.bpm0 + (p.data.y0 - p.y) / 4), 40, 180); // 4 px per bpm, up = faster
+        $('#s-bpm').value = S.bpm; $('#o-bpm').textContent = S.bpm;
+        const tk = Math.round(S.bpm / 2); if (tk !== p.data.tick) { p.data.tick = tk; haptic(4); }
+        apply();
         return;
       }
       if (k !== 'ring') return;
@@ -213,7 +235,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
           haptic(muted[i] ? 6 : 12);
         } else if (p.data.moved) node.port.postMessage({ type: 'release', i: p.data.ring });
       }
-      if (k === 'pinch' || k === 'strip') save();
+      if (k === 'pinch' || k === 'strip' || k === 'tempo') save();
       if (gest.pointers.size < 2) pinch = null;
     },
   });
@@ -245,6 +267,11 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     g.fillStyle = '#1b1a17'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '600 22px "Instrument Sans", system-ui, sans-serif'; g.fillText(String(Math.round(S.bpm)), cx, cy - 6);
     g.font = '13px "Instrument Sans", system-ui, sans-serif'; g.fillStyle = '#6f6555'; g.fillText('bpm', cx, cy + 14);
+    for (const dir of [-1, 1]) { // drag hint: chevrons above and below the tempo
+      const y = cy + dir * 38 - 4;
+      g.beginPath(); g.moveTo(cx - 7, y - dir * 4); g.lineTo(cx, y + dir * 3); g.lineTo(cx + 7, y - dir * 4);
+      g.strokeStyle = 'rgba(27,26,23,0.35)'; g.lineWidth = 1.5; g.stroke();
+    }
 
     // Noon meridian: where bodies strike.
     g.strokeStyle = 'rgba(232,67,46,0.55)'; g.lineWidth = 2;
@@ -277,7 +304,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     // Strips.
     const labels = [['Pull', S.pull, 'loose', 'locked'], ['Drift', S.drift, 'exact', 'wandering']];
     labels.forEach(([name, v, lo, hi], k) => {
-      const y = H - STRIP * (2 - k) - 6 + 3;
+      const y = stripTop(k);
       g.fillStyle = '#e9dfcc'; g.fillRect(0, y, W, STRIP - 3);
       g.fillStyle = 'rgba(232,67,46,0.28)'; g.fillRect(16, y + 8, (W - 32) * v, STRIP - 19);
       g.fillStyle = '#e8432e'; g.fillRect(16 + (W - 32) * v - 1.5, y + 6, 3, STRIP - 15);
@@ -303,7 +330,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     const red = -db(gr);
     if (red > 0.1) { g.fillStyle = 'rgba(232,67,46,0.9)'; g.fillRect(x + w, y + 6, -Math.min(w, red * 10), 3); }
   }
-  bodies = PRESETS[S.preset].map((b) => ({ ...b })); muted = bodies.map(() => false);
+  bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b) => ({ ...b })); muted = bodies.map(() => false);
   requestAnimationFrame(frame);
   registerOffline('../../sw.js');
 }
