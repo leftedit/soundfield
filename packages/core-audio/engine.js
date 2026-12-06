@@ -15,8 +15,15 @@ export function saveAudioPrefs(prefs) {
  * Create (and resume) an AudioContext tuned for interactive playing. Call from a user gesture.
  * Uses the lab's saved settings unless `ignoreSaved` is set; explicit options win over both.
  */
+let shared = null;
 export async function createContext(opts = {}) {
-  const { ignoreSaved, ...explicit } = opts;
+  const { ignoreSaved, fresh, ...explicit } = opts;
+  // One audio engine per page: Android can drop a page off its fast audio path when
+  // contexts are created and closed repeatedly. `fresh` is for the lab's comparisons only.
+  if (!fresh && shared && shared.state !== 'closed') {
+    if (shared.state !== 'running') { try { await shared.resume(); } catch {} }
+    return shared;
+  }
   const o = { latencyHint: 'interactive', ...(ignoreSaved ? {} : savedAudioPrefs() || {}), ...explicit };
   const Ctx = window.AudioContext || window.webkitAudioContext;
   let ctx;
@@ -24,6 +31,7 @@ export async function createContext(opts = {}) {
   // iOS: let Web Audio play through the hardware silent switch.
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
+  if (!fresh) shared = ctx;
   return ctx;
 }
 

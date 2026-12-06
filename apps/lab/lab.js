@@ -253,7 +253,7 @@ import { contactSize } from '../../packages/gesture/gesture.js';
   const TAPS_PER = 6;
   let cmp = null; // { configs, i, rig, taps, results, busy }
   async function makeRig(opts) {
-    const c = await createContext({ ...opts, ignoreSaved: true });
+    const c = await createContext({ ...opts, ignoreSaved: true, fresh: true });
     await addWorklet(c, new URL('./recorder.worklet.js', import.meta.url).href);
     const src = new MediaStreamAudioSourceNode(c, { mediaStream: micStream });
     const r = new AudioWorkletNode(c, 'recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });

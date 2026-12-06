@@ -1,0 +1,309 @@
+import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
+import { NOTE_NAMES, SCALES, scaleNotes } from '../../packages/core-audio/scales.js';
+import { Gestures } from '../../packages/gesture/gesture.js';
+
+{
+  const TAU = Math.PI * 2;
+  const $ = (s) => document.querySelector(s);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- patterns ----------
+  // r: speed as a ratio of the beat; off: slot offset in cycles; deg/oct: scale degree for tonal voices.
+  const PRESETS = {
+    'Polyrhythm': [
+      { voice: 'kick', r: 1, off: 0, gain: 1.0, pan: 0, freq: 52 },
+      { voice: 'clap', r: 0.5, off: 0.5, gain: 0.55, pan: 0.1 },
+      { voice: 'hat', r: 2, off: 0, gain: 0.32, pan: -0.35 },
+      { voice: 'shaker', r: 4, off: 0, gain: 0.2, pan: 0.4 },
+      { voice: 'tom', r: 0.75, off: 0, gain: 0.7, pan: -0.2, deg: 0, oct: 2 },
+      { voice: 'bell', r: 1.5, off: 0.25, gain: 0.3, pan: 0.3, deg: 2, oct: 4 },
+      { voice: 'wood', r: 1.25, off: 0, gain: 0.4, pan: -0.5, freq: 880 },
+      { voice: 'bell', r: 2 / 3, off: 0.5, gain: 0.26, pan: 0.55, deg: 4, oct: 4 },
+    ],
+    'Steady': [
+      { voice: 'kick', r: 1, off: 0, gain: 1.0, pan: 0, freq: 52 },
+      { voice: 'clap', r: 0.5, off: 0.5, gain: 0.55, pan: 0.1 },
+      { voice: 'hat', r: 2, off: 0.5, gain: 0.32, pan: -0.35 },
+      { voice: 'shaker', r: 4, off: 0, gain: 0.18, pan: 0.4 },
+      { voice: 'tom', r: 0.5, off: 0.75, gain: 0.6, pan: -0.2, deg: 0, oct: 2 },
+      { voice: 'bell', r: 1, off: 0.75, gain: 0.28, pan: 0.3, deg: 3, oct: 4 },
+      { voice: 'wood', r: 2, off: 0.25, gain: 0.32, pan: -0.5, freq: 880 },
+      { voice: 'bell', r: 0.25, off: 0.375, gain: 0.26, pan: 0.55, deg: 1, oct: 4 },
+    ],
+    'Phasing': [
+      { voice: 'wood', r: 3, off: 0, gain: 0.4, pan: -0.5, freq: 1100 },
+      { voice: 'wood', r: 3, off: 0, gain: 0.4, pan: 0.5, freq: 1320 },
+      { voice: 'bell', r: 1.5, off: 0, gain: 0.3, pan: -0.25, deg: 0, oct: 4 },
+      { voice: 'bell', r: 1.5, off: 0, gain: 0.3, pan: 0.25, deg: 2, oct: 4 },
+      { voice: 'tom', r: 0.75, off: 0, gain: 0.55, pan: 0, deg: 0, oct: 2 },
+      { voice: 'shaker', r: 3, off: 0, gain: 0.16, pan: 0.2 },
+    ],
+  };
+
+  // ---------- settings ----------
+  const SLIDERS = [
+    { id: 'bpm', label: 'Tempo', min: 50, max: 180, def: 96, fmt: (v) => Math.round(v) },
+    { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8, fmt: (v) => Math.round(v * 100) },
+    { id: 'space', label: 'Space', min: 0, max: 1, def: 0.25, fmt: (v) => Math.round(v * 100) },
+    { id: 'sync', label: 'Sync', min: -80, max: 80, def: 0, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + 'ms' },
+  ];
+  const DEF = { preset: 'Polyrhythm', key: 2, scale: 'Pentatonic minor', pull: 0.6, drift: 0.3 };
+  for (const s of SLIDERS) DEF[s.id] = s.def;
+  let S = { ...DEF };
+  try { Object.assign(S, JSON.parse(localStorage.getItem('pulse.v0') || '{}')); } catch {}
+  if (!PRESETS[S.preset]) S.preset = DEF.preset;
+  const save = () => { try { localStorage.setItem('pulse.v0', JSON.stringify(S)); } catch {} };
+
+  $('#sliders').innerHTML = SLIDERS.map((s) =>
+    `<div class="row"><label for="s-${s.id}">${s.label}</label><input id="s-${s.id}" type="range" min="${s.min}" max="${s.max}" step="${(s.max - s.min) / 200}"><output id="o-${s.id}"></output></div>`).join('');
+  for (const s of SLIDERS) {
+    const el = $('#s-' + s.id);
+    el.value = S[s.id]; $('#o-' + s.id).textContent = s.fmt(S[s.id]);
+    el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); apply(); save(); });
+  }
+  $('#preset').innerHTML = Object.keys(PRESETS).map((n) => `<option>${n}</option>`).join('');
+  $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
+  $('#preset').value = S.preset; $('#key').value = S.key; $('#scale').value = S.scale;
+  $('#preset').addEventListener('change', (e) => { S.preset = e.target.value; loadPreset(); save(); });
+  $('#key').addEventListener('change', (e) => { S.key = +e.target.value; retune(); save(); });
+  $('#scale').addEventListener('change', (e) => { S.scale = e.target.value; retune(); save(); });
+  $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
+  $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
+  $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); haptic(10); });
+
+  // ---------- audio ----------
+  let ctx = null, node = null, master = null, dry = null, wet = null;
+  let bodies = [], muted = [];
+  let st = null; // latest engine state
+
+  function freqOf(b) {
+    if (b.freq) return b.freq;
+    const notes = scaleNotes(S.key, b.oct ?? 3, S.scale, 12);
+    return notes[b.deg ?? 0].freq;
+  }
+  function bodyList() { return bodies.map((b, i) => ({ ...b, freq: freqOf(b), muted: muted[i] })); }
+  function loadPreset() {
+    bodies = PRESETS[S.preset].map((b) => ({ ...b }));
+    muted = bodies.map(() => false);
+    flash = bodies.map(() => 0); prevDisp = bodies.map(() => null);
+    node?.port.postMessage({ type: 'bodies', list: bodyList() });
+  }
+  function retune() { bodies.forEach((b, i) => { if (!b.freq) node?.port.postMessage({ type: 'freq', i, freq: freqOf(b) }); }); }
+  function apply() {
+    if (!node) return;
+    node.port.postMessage({ type: 'params', params: { bpm: S.bpm, pull: S.pull, drift: S.drift, level: S.volume * 0.8 } });
+    const t = ctx.currentTime;
+    wet.gain.setTargetAtTime(S.space * 0.8, t, 0.05);
+    dry.gain.setTargetAtTime(1 - S.space * 0.3, t, 0.05);
+  }
+
+  async function begin() {
+    $('#err').textContent = '';
+    try {
+      ctx = await createContext();
+      await addWorklet(ctx, new URL('./pulse.worklet.js', import.meta.url).href);
+      loadPreset();
+      node = new AudioWorkletNode(ctx, 'pulse', {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+        processorOptions: { params: { bpm: S.bpm, pull: S.pull, drift: S.drift, level: S.volume * 0.8 }, bodies: bodyList() },
+      });
+      master = await createMaster(ctx, { ceilingDb: -1 });
+      const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 1.6, 3) });
+      dry = new GainNode(ctx); wet = new GainNode(ctx);
+      node.connect(dry).connect(master.input);
+      node.connect(conv).connect(wet).connect(master.input);
+      node.port.onmessage = (e) => { if (e.data.type === 'state') st = e.data; };
+      apply();
+      autoSuspend(ctx);
+      keepAwake();
+      $('#mute').disabled = false;
+      $('#intro').remove();
+      haptic(12);
+    } catch (err) {
+      console.error(err);
+      $('#err').textContent = 'Audio could not start: ' + (err?.message || err);
+    }
+  }
+  $('#begin').addEventListener('click', begin);
+
+  // ---------- kill switch ----------
+  function setMute(on) {
+    if (!master) return;
+    master.mute(on);
+    const b = $('#mute');
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Muted' : 'Mute';
+    haptic(on ? 20 : 8);
+  }
+  $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });
+  $('#mute').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMute(!master?.muted); } });
+  addEventListener('keydown', (e) => { if (e.key === 'm' || e.key === 'M' || e.key === 'Escape') setMute(e.key === 'Escape' ? true : !master?.muted); });
+
+  // ---------- geometry ----------
+  const cv = $('#stage'), g = cv.getContext('2d');
+  let W = 0, H = 0, cx = 0, cy = 0, rIn = 0, rOut = 0;
+  const STRIP = 52;
+  function layout() {
+    const DPR = Math.min(2, devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const top = 70, bottom = STRIP * 2 + 12, avail = H - top - bottom;
+    const m = Math.min(W, avail);
+    cx = W / 2; cy = top + avail / 2;
+    rOut = 0.47 * m; rIn = 0.17 * m;
+  }
+  addEventListener('resize', layout);
+  layout();
+  const ringR = (i) => bodies.length < 2 ? rOut : rIn + (i * (rOut - rIn)) / (bodies.length - 1);
+  const step = () => (bodies.length < 2 ? rOut : (rOut - rIn) / (bodies.length - 1));
+  function ringAt(x, y) {
+    const d = Math.hypot(x - cx, y - cy);
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < bodies.length; i++) { const e = Math.abs(d - ringR(i)); if (e < bd) { bd = e; best = i; } }
+    return bd < Math.max(18, step() * 0.6) ? best : -1;
+  }
+  const phaseAt = (x, y) => { let a = Math.atan2(y - cy, x - cx) + Math.PI / 2; a /= TAU; return a - Math.floor(a); };
+  const stripAt = (y) => (y > H - STRIP * 2 - 6 ? (y > H - STRIP - 3 ? 1 : 0) : -1); // 0 = pull, 1 = drift
+
+  // ---------- touch ----------
+  let pinch = null;
+  const gest = new Gestures(cv, {
+    onDown(p) {
+      if (!node) return;
+      const sIdx = stripAt(p.y);
+      if (sIdx >= 0) { p.data.kind = 'strip'; p.data.strip = sIdx; setStrip(sIdx, p.x); haptic(4); return; }
+      if (gest.pointers.size === 2) {
+        // Second finger: become a pinch; let go of any body the first finger held.
+        for (const q of gest.pointers.values()) {
+          if (q.data.kind === 'ring' && q.data.moved) node.port.postMessage({ type: 'release', i: q.data.ring });
+          if (q.data.kind !== 'strip') q.data.kind = 'pinch';
+        }
+        const pr = gest.pair();
+        pinch = { d0: Math.max(40, pr.dist), pull0: S.pull };
+        return;
+      }
+      const ring = ringAt(p.x, p.y);
+      if (ring < 0) { p.data.kind = 'none'; return; }
+      p.data = { kind: 'ring', ring, moved: false, t0: performance.now(), last: null };
+    },
+    onMove(p) {
+      const k = p.data.kind;
+      if (k === 'strip') { setStrip(p.data.strip, p.x); return; }
+      if (k === 'pinch' && pinch) {
+        const pr = gest.pair();
+        if (pr) { S.pull = clamp(pinch.pull0 * Math.pow(pinch.d0 / pr.dist, 1.3), 0, 1); apply(); }
+        return;
+      }
+      if (k !== 'ring') return;
+      if (!p.data.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > 8) { p.data.moved = true; haptic(5); }
+      if (!p.data.moved) return;
+      const ph = phaseAt(p.x, p.y);
+      if (p.data.last != null) { let d = ph - p.data.last; d -= Math.round(d); if (p.data.last + d >= 1 || p.data.last + d < 0) haptic(14); }
+      p.data.last = ph; p.data.ph = ph;
+      node.port.postMessage({ type: 'hold', i: p.data.ring, phase: ph });
+    },
+    onUp(p) {
+      const k = p.data.kind;
+      if (k === 'ring') {
+        if (!p.data.moved && performance.now() - p.data.t0 < 350) {
+          const i = p.data.ring;
+          muted[i] = !muted[i];
+          node.port.postMessage({ type: 'mute', i, muted: muted[i] });
+          haptic(muted[i] ? 6 : 12);
+        } else if (p.data.moved) node.port.postMessage({ type: 'release', i: p.data.ring });
+      }
+      if (k === 'pinch' || k === 'strip') save();
+      if (gest.pointers.size < 2) pinch = null;
+    },
+  });
+  function setStrip(i, x) {
+    const v = clamp((x - 16) / (W - 32), 0, 1);
+    if (i === 0) S.pull = v; else S.drift = v;
+    apply();
+  }
+
+  // ---------- drawing ----------
+  let flash = [], prevDisp = [];
+  function heardTime() {
+    const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+    const base = ts && ts.contextTime > 0
+      ? ts.contextTime + (performance.now() - ts.performanceTime) / 1000
+      : ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0);
+    return base - S.sync / 1000;
+  }
+  function frame(ts) {
+    g.fillStyle = '#f1e9da'; g.fillRect(0, 0, W, H);
+    const n = bodies.length || 8;
+    const heard = ctx && st ? heardTime() : 0;
+
+    // Centre: how locked the groove is.
+    const lock = st ? st.lock : 0.5 + 0.2 * Math.sin(ts / 700);
+    const grd = g.createRadialGradient(cx, cy, 0, cx, cy, rIn * 0.95);
+    grd.addColorStop(0, `rgba(232,67,46,${0.08 + 0.42 * lock * lock})`); grd.addColorStop(1, 'rgba(232,67,46,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, rIn * 0.95, 0, TAU); g.fill();
+    g.fillStyle = '#1b1a17'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '600 22px "Instrument Sans", system-ui, sans-serif'; g.fillText(String(Math.round(S.bpm)), cx, cy - 6);
+    g.font = '13px "Instrument Sans", system-ui, sans-serif'; g.fillStyle = '#6f6555'; g.fillText('bpm', cx, cy + 14);
+
+    // Noon meridian: where bodies strike.
+    g.strokeStyle = 'rgba(232,67,46,0.55)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx, cy - rIn + 10); g.lineTo(cx, cy - rOut - 12); g.stroke();
+
+    for (let i = 0; i < n; i++) {
+      const R = bodies.length ? ringR(i) : rIn + (i * (rOut - rIn)) / 7;
+      const f = flash[i] || 0;
+      g.setLineDash(muted[i] ? [3, 6] : []);
+      g.strokeStyle = f > 0.02 ? `rgba(232,67,46,${0.25 + 0.6 * f})` : `rgba(27,26,23,${muted[i] ? 0.18 : 0.22})`;
+      g.lineWidth = 1 + 2 * f;
+      g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.stroke();
+      g.setLineDash([]);
+
+      // Body position at the time its sound is heard.
+      let ph;
+      const held = [...gest.pointers.values()].find((q) => q.data.kind === 'ring' && q.data.moved && q.data.ring === i);
+      if (held) ph = held.data.ph;
+      else if (st) { ph = st.ph[i] + st.rate[i] * (heard - st.time); ph -= Math.floor(ph); }
+      else ph = (i / n + ts / 4000 * (1 + i * 0.25)) % 1;
+      if (prevDisp[i] != null && !held && ph < prevDisp[i] - 0.5 && !muted[i]) flash[i] = 1;
+      prevDisp[i] = ph;
+      const a = ph * TAU - Math.PI / 2, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+      g.beginPath(); g.arc(x, y, 6 + 6 * f + (held ? 4 : 0), 0, TAU);
+      g.fillStyle = muted[i] ? 'rgba(27,26,23,0.3)' : f > 0.02 ? `rgb(${Math.round(27 + 205 * f)},${Math.round(26 + 41 * f)},${Math.round(23 + 23 * f)})` : '#1b1a17';
+      g.fill();
+      flash[i] = f * 0.86;
+    }
+
+    // Strips.
+    const labels = [['Pull', S.pull, 'loose', 'locked'], ['Drift', S.drift, 'exact', 'wandering']];
+    labels.forEach(([name, v, lo, hi], k) => {
+      const y = H - STRIP * (2 - k) - 6 + 3;
+      g.fillStyle = '#e9dfcc'; g.fillRect(0, y, W, STRIP - 3);
+      g.fillStyle = 'rgba(232,67,46,0.28)'; g.fillRect(16, y + 8, (W - 32) * v, STRIP - 19);
+      g.fillStyle = '#e8432e'; g.fillRect(16 + (W - 32) * v - 1.5, y + 6, 3, STRIP - 15);
+      g.textAlign = 'left'; g.fillStyle = '#1b1a17'; g.font = '600 15px "Instrument Sans", system-ui, sans-serif';
+      g.fillText(`${name} ${Math.round(v * 100)}`, 24, y + STRIP / 2 - 1);
+      g.textAlign = 'right'; g.fillStyle = '#6f6555'; g.font = '13px "Instrument Sans", system-ui, sans-serif';
+      g.fillText(`${lo} ← → ${hi}`, W - 24, y + STRIP / 2 - 1);
+    });
+    drawMeter();
+    requestAnimationFrame(frame);
+  }
+  let meterPeak = 0;
+  function drawMeter() {
+    if (!master) return;
+    const { peak = 0, gr = 1 } = master.meter;
+    meterPeak = Math.max(peak, meterPeak * 0.92);
+    const db = (v) => 20 * Math.log10(Math.max(v, 1e-5));
+    const pos = (d) => clamp((d + 48) / 48, 0, 1);
+    const x = 14, y = 62, w = 120, h = 4;
+    g.fillStyle = 'rgba(27,26,23,0.12)'; g.fillRect(x, y, w, h);
+    g.fillStyle = master.muted ? 'rgba(27,26,23,0.25)' : '#1b1a17'; g.fillRect(x, y, w * pos(db(meterPeak)), h);
+    g.fillStyle = '#e8432e'; g.fillRect(x + w * pos(-1) - 1, y - 2, 2, h + 4);
+    const red = -db(gr);
+    if (red > 0.1) { g.fillStyle = 'rgba(232,67,46,0.9)'; g.fillRect(x + w, y + 6, -Math.min(w, red * 10), 3); }
+  }
+  bodies = PRESETS[S.preset].map((b) => ({ ...b })); muted = bodies.map(() => false);
+  requestAnimationFrame(frame);
+  registerOffline('../../sw.js');
+}
