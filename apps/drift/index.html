@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b2a2c">
+<title>Drift</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, tactile, nocturnal; an instrument, not an app.
+   IDEA: a glowing elastic loop floating in deep water; you pull it and hear its shape.
+   PICTURE: the loop itself, full screen, with fading trails; notes sit like buoys along the bottom.
+   COLOUR and TYPE: deep sea teal ground, bone-white loop, warm coral accent for touch. Instrument Sans.
+   LAYOUT: canvas fills the screen; slim top bar; note row at bottom; settings slide up as a sheet. */
+:root{color-scheme:dark;--bg:#0b2a2c;--bg2:#0f3538;--ink:#eef3ee;--dim:#9fbcb8;--acc:#ff8a6b;--line:rgba(238,243,238,.14)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 "Instrument Sans",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
+.bar{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) 14px 8px;pointer-events:none}
+.bar>*{pointer-events:auto}
+.name{font-weight:600;letter-spacing:.01em;font-size:17px}
+.name small{font-weight:400;color:var(--dim);margin-left:8px;font-size:13px}
+button{font:inherit;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:22px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+a{color:var(--dim)}
+#intro{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.05),transparent 60%),var(--bg)}
+#intro .card{max-width:420px}
+#intro h1{font-size:44px;line-height:1.05;margin:0 0 12px;font-weight:600}
+#intro p{color:var(--dim);margin:0 0 14px}
+#intro ul{padding-left:18px;margin:0 0 22px;color:var(--ink)}
+#intro li{margin:4px 0}
+#begin{background:var(--acc);color:#2a0f08;border:0;font-weight:600;padding:0 26px;font-size:17px}
+#err{color:var(--acc);min-height:1.4em;margin-top:12px}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease}
+#sheet.open{transform:none}
+#sheet h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;align-items:center;gap:10px;min-height:44px}
+.row label{color:var(--dim);font-size:14px}
+.row output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 5em;gap:8px;margin-bottom:6px}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 8px}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.hint{font-size:13px;color:var(--dim);margin:10px 0 0}
+@media (prefers-reduced-motion:reduce){#sheet{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Drift instrument surface"></canvas>
+
+<div class="bar">
+  <div class="name">Drift <small>scanned synthesis v0</small></div>
+  <button id="tune" type="button" aria-controls="sheet">Tune</button>
+</div>
+
+<section id="sheet" aria-label="Sound settings">
+  <h2>Sound <button id="close" type="button">Done</button></h2>
+  <div class="pair">
+    <select id="key" aria-label="Key"></select>
+    <select id="scale" aria-label="Scale"></select>
+    <select id="oct" aria-label="Octave"><option value="1">Low</option><option value="2">Mid</option><option value="3">High</option></select>
+  </div>
+  <div id="sliders"></div>
+  <div class="row"><label for="tilt">Tilt leans</label><input id="tilt" type="checkbox" style="width:24px;height:24px;accent-color:var(--acc)"><output></output></div>
+  <p class="hint">Contact size shapes the pull: a broad thumb gives a soft, round pull and a fingertip a sharp kink. Pinching with two fingers tightens the loop.</p>
+  <p class="hint"><button id="calm" type="button">Calm the loop</button> &nbsp; <a href="../../index.html">All tools</a></p>
+</section>
+
+<div id="intro">
+  <div class="card">
+    <h1>Drift</h1>
+    <p>A glowing loop of springs. Its shape is the sound: you are holding the waveform.</p>
+    <ul>
+      <li>Pull the loop in or out with a finger, and let go to make it ring.</li>
+      <li>Tap the notes along the bottom to add or remove voices.</li>
+      <li>Pinch with two fingers to tighten. Tilt the phone to lean it.</li>
+    </ul>
+    <button id="begin" type="button">Begin</button>
+    <div id="err" role="status"></div>
+  </div>
+</div>
+
+<script type="module" src="./drift.js"></script>
+</body>
+</html>

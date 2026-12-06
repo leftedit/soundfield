@@ -1,0 +1,11 @@
+{
+  "name": "Soundfield tools",
+  "short_name": "Soundfield",
+  "start_url": "./apps/drift/index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#0b2a2c",
+  "theme_color": "#0b2a2c",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

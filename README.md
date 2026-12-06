@@ -1,0 +1,22 @@
+# Soundfield tools
+
+Browser touch instruments, Android-first. Plain ES modules, no build step.
+
+```
+packages/core-audio   AudioContext setup, worklet loading, reverb IR, wake lock, haptics, scales
+packages/gesture      Pointer Events → per-finger features (position, velocity, contact size, pressure)
+apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable)
+apps/lab              Latency lab: device info, touch capabilities, tap-to-sound + loopback latency, DSP headroom
+```
+
+## Run locally
+
+    python3 serve.py 8000      # serves with cross-origin isolation headers
+    open http://localhost:8000/
+
+The microphone tests in the lab need HTTPS on a phone (e.g. GitHub Pages, or `localhost` via `adb reverse tcp:8000 tcp:8000`).
+
+## Standalone builds
+
+`./stage.sh drift OUT` / `./stage.sh lab OUT` produce a single-entry folder for hosts that
+can't navigate between pages (such as the claude.ai artifact viewer).

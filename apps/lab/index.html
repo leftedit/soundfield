@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Latency Lab</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, exact; a measuring instrument.
+   IDEA: a railway timetable of milliseconds — each test a line, each result a departure time.
+   PICTURE: the big touch pad and the huge median latency figure beside it.
+   COLOUR and TYPE: white, black, signal red for the live figure, one grey. Archivo wide 800 + Archivo.
+   LAYOUT: strict left edge, thick top rules per section, numerals hanging large. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#6b6b6b,#9a9a9a);--rule:light-dark(#111,#f2f2f2);--red:#e4002b;--pad:light-dark(#f1f1f1,#1c1c1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:980px;margin:0 auto;padding:clamp(20px,4vw,48px) max(5vw,16px) 64px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(34px,7vw,52px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+.lede{color:var(--grey);max-width:62ch;margin:0 0 24px}
+section{border-top:4px solid var(--rule);padding:14px 0 26px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+h2{font-stretch:112%;font-weight:800;font-size:22px;margin:0;line-height:1.15}
+.note{color:var(--grey);font-size:14px;margin:0;max-width:66ch}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:0;cursor:pointer;justify-self:start}
+button.ghost{background:transparent;color:var(--ink)}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:6px 0;border-bottom:1px solid light-dark(#e3e3e3,#2a2a2a);vertical-align:top}
+th{font-weight:400;color:var(--grey);width:44%;padding-right:12px}
+td{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.big{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end}
+.fig{font-stretch:112%;font-weight:800;font-size:clamp(48px,14vw,96px);line-height:.95;color:var(--red);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig small{font-size:.32em;color:var(--ink);font-weight:600;margin-left:4px}
+.pad{background:var(--pad);min-height:220px;display:grid;place-items:center;text-align:center;color:var(--grey);touch-action:none;user-select:none;-webkit-user-select:none;padding:16px;border:2px solid transparent}
+.pad.hit{border-color:var(--red)}
+.list{font-variant-numeric:tabular-nums;color:var(--grey);font-size:14px;word-spacing:6px}
+pre{background:var(--pad);padding:12px;overflow-x:auto;font-size:12.5px;max-height:320px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.warn{color:var(--red);font-size:14px;margin:0}
+a{color:var(--ink)}
+@media (min-width:760px){section{grid-template-columns:240px minmax(0,1fr);column-gap:32px}section>h2{grid-row:span 9}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Latency lab</h1>
+  <p class="lede">Measures what this phone can do for a touch instrument: how quickly sound follows your finger, what the touchscreen reports, and how much synthesis the processor can carry. Run it on each test phone, then press <b>Copy report</b> and paste the result back to Claude.</p>
+  <p class="warn" id="sandbox" hidden>This preview runs inside a sandbox that blocks the microphone, so the two microphone tests are unavailable here. Open the hosted version on the phone to run them.</p>
+
+  <section id="dev">
+    <h2>Device</h2>
+    <table><tbody id="devT"><tr><td>Reading…</td></tr></tbody></table>
+  </section>
+
+  <section>
+    <h2>Audio output</h2>
+    <p class="note">Starts the audio engine and reads the latency the browser reports. Reported figures are often optimistic, which is why the microphone tests below exist.</p>
+    <button id="audioBtn" type="button">Start audio</button>
+    <table><tbody id="audT"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Touchscreen</h2>
+    <p class="note">Drag several fingers around the pad: fast, slow, with a fingertip, then with a flat thumb. This shows whether the screen reports contact size and pressure, and how often it samples.</p>
+    <div class="pad" id="touchPad">Drag fingers here</div>
+    <table><tbody id="touchT"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Touch to sound</h2>
+    <p class="note">The true figure. The microphone hears the physical click of your nail on the glass, then the beep it triggers. The gap between the two is the delay from finger to sound. Use a quiet room, phone speaker on, no headphones. Tap the pad firmly with a fingernail about once a second, ten times.</p>
+    <div class="row"><button id="micBtn" type="button">Enable microphone</button></div>
+    <div class="big"><div class="pad" id="tapPad">Enable the microphone first</div><div class="fig" id="tapFig">–<small>ms</small></div></div>
+    <div class="list" id="tapList"></div>
+  </section>
+
+  <section>
+    <h2>Speaker to microphone</h2>
+    <p class="note">Plays eight beeps and listens for them. This gives the round-trip delay through the speaker and microphone, which matters later for playing together and for instruments that listen to the room.</p>
+    <button id="loopBtn" type="button" disabled>Run loopback</button>
+    <div class="big"><div class="list" id="loopList"></div><div class="fig" id="loopFig">–<small>ms</small></div></div>
+  </section>
+
+  <section>
+    <h2>Synthesis headroom</h2>
+    <p class="note">Renders the Drift engine offline as fast as the processor allows and counts how many full Drift engines (8 voices each) would fit in real time. It is a guide figure, since the real-time audio thread has less room than an offline render.</p>
+    <button id="benchBtn" type="button">Run benchmark</button>
+    <table><tbody id="benchT"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Report</h2>
+    <p class="note">Everything measured above, as JSON.</p>
+    <div class="row"><button id="copyBtn" type="button">Copy report</button><span id="copyMsg" class="note" role="status"></span></div>
+    <pre id="reportPre">{}</pre>
+  </section>
+  <p class="note"><a href="../../index.html">All tools</a></p>
+</main>
+<script type="module" src="./lab.js"></script>
+</body>
+</html>

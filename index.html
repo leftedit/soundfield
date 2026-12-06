@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b2a2c">
+<title>Soundfield tools</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm workshop shelf.
+   IDEA: two instruments on a bench; one to play, one to measure the room it plays in.
+   PICTURE: the Drift loop drawn large as the cover.
+   COLOUR and TYPE: deep sea teal, bone white, coral accent; Instrument Sans.
+   LAYOUT: one column on phones, two cards side by side above 700px. */
+:root{color-scheme:dark;--bg:#0b2a2c;--card:#0f3538;--ink:#eef3ee;--dim:#9fbcb8;--acc:#ff8a6b;--line:rgba(238,243,238,.14)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+main{max-width:980px;margin:0 auto;padding:clamp(24px,5vw,56px) max(5vw,16px)}
+h1{font-size:clamp(36px,8vw,52px);line-height:1.05;margin:0 0 10px;font-weight:600;text-wrap:balance}
+p{color:var(--dim);max-width:60ch;margin:0 0 24px}
+.cover{display:block;width:min(100%,360px);aspect-ratio:1;margin:8px auto 24px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(min-width:700px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+a.card{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;min-height:44px}
+a.card:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+a.card h2{margin:0 0 6px;font-size:22px;font-weight:600}
+a.card span{color:var(--acc);font-weight:600}
+a.card p{margin:0 0 10px}
+small{color:var(--dim);display:block;margin-top:28px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Soundfield tools</h1>
+  <p>Touch instruments for Android phones, built in the browser. Prototype stage: the first instrument, and the lab that measures how each phone performs.</p>
+  <svg class="cover" viewBox="-100 -100 200 200" aria-hidden="true">
+    <defs><radialGradient id="g"><stop offset="0" stop-color="#ff8a6b" stop-opacity=".18"/><stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/></radialGradient></defs>
+    <circle r="96" fill="url(#g)"/>
+    <path id="ring" fill="none" stroke="#eef3ee" stroke-width="1.6" d=""/>
+    <path id="ring2" fill="none" stroke="#eef3ee" stroke-opacity=".12" stroke-width="8" d=""/>
+  </svg>
+  <div class="grid">
+    <a class="card" href="apps/drift/index.html"><h2>Drift</h2><p>Ambient instrument. A glowing loop of springs whose shape is the sound; pull it, let it ring, add voices.</p><span>Play Drift</span></a>
+    <a class="card" href="apps/lab/index.html"><h2>Latency lab</h2><p>Measures touch-to-sound delay, touchscreen detail and processing headroom on this phone. Copy the report back to Claude.</p><span>Open the lab</span></a>
+  </div>
+  <small>v0 · Rhythm tool and ensemble play come later.</small>
+</main>
+<script>
+{
+  const a=document.getElementById('ring'),b=document.getElementById('ring2');
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const draw=(t)=>{let d='';for(let i=0;i<=96;i++){const th=i/96*Math.PI*2;const r=62*(1+0.09*Math.sin(3*th+t/1100)+0.05*Math.sin(5*th-t/1700)+0.12*Math.exp(-((th-2.2)**2)/0.08)*Math.sin(t/900));d+=(i?'L':'M')+(Math.cos(th)*r).toFixed(2)+' '+(Math.sin(th)*r).toFixed(2)}a.setAttribute('d',d+'Z');b.setAttribute('d',d+'Z');if(!reduce)requestAnimationFrame(draw)};
+  requestAnimationFrame(draw);
+  if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch{}}
+}
+</script>
+</body>
+</html>
