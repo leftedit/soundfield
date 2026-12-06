@@ -32,7 +32,11 @@ const SND = {
   sag: 0,                                  // cents the pitch sinks as a note fades
   fold: 0, foldLfo: 0,                     // wavefolding, with a very slow sweep
   sparkle: 0, sparkleDec: 0.5,             // high glints per second per voice, and their ring time
+  swell: 0.25,                             // slow random rise and fall of each voice (0–1: up to −24 dB dips)
+  follow: 0.6,                             // how much the added layers follow the loop's movement (calm = quiet)
 };
+// Equal loudness, roughly: the ear hears 1–4 kHz far louder than the bass, so higher sounds are turned down.
+const eq = (f) => Math.max(0.35, Math.min(1.15, Math.pow(f / 250, -0.32)));
 const VOWELS = [[800, 1150, 2900], [350, 2000, 2800], [270, 2140, 2950], [450, 800, 2830], [325, 700, 2700]]; // a e i o u
 
 class DriftProcessor extends AudioWorkletProcessor {
@@ -75,7 +79,7 @@ class DriftProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < MAXV; i++) {
       this.voices.push({ on: false, f: 220, ft: 220, a: 0, phL: Math.random() * N, phR: Math.random() * N, lpL: 0, lpR: 0, dr: 0 });
     }
-    for (const v of this.voices) Object.assign(v, { age: 0, bl: 0, sg: 0, pp: [0, 0, 0], sub: 0, b1: 0, b2: 0, tph: Math.random(), wph: Math.random(), gr: [{ on: false }, { on: false }, { on: false }] });
+    for (const v of this.voices) Object.assign(v, { sw: 0, swT: 0, swg: 1, swN: 0, age: 0, bl: 0, sg: 0, pp: [0, 0, 0], sub: 0, b1: 0, b2: 0, tph: Math.random(), wph: Math.random(), gr: [{ on: false }, { on: false }, { on: false }] });
     this.snd = { ...SND, ...(o.sound || {}) }; this.sndT = { ...this.snd };
     this.vph = Math.random(); this.fph = Math.random(); this.fm = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     (o.voices || []).forEach((f, i) => { const v = this.voices[i]; if (v) { v.on = true; v.f = v.ft = f; v.a = 1; } });
@@ -184,6 +188,16 @@ class DriftProcessor extends AudioWorkletProcessor {
     const q = this.snd, qt = this.sndT;
     for (const k in qt) q[k] += (qt[k] - q[k]) * 0.02;
     const dtb = n / sr;
+    // Shared swell: the whole texture slowly rises and falls together (each voice adds a little of its own).
+    if ((this.gsN = (this.gsN ?? 0) - dtb) <= 0) { this.gsN = 5 + Math.random() * 12; this.gsT = Math.random() ** 1.3; }
+    this.gs = (this.gs ?? 0) + ((this.gsT ?? 0) - (this.gs ?? 0)) * (1 - Math.exp(-dtb / 5));
+    // How much the loop is moving (smoothed RMS of its shape): the added layers follow it.
+    let e2 = 0; for (let i = 0; i < N; i++) e2 += cur[i] * cur[i];
+    // Measured against this sound's own usual movement (a ~25 s average), since a stiff loop barely moves.
+    const e = Math.sqrt(e2 / N) + 1e-4;
+    this.tr = this.tr == null ? e : this.tr + (e - this.tr) * 0.01;
+    this.trS = this.trS == null ? e : this.trS + (this.tr - this.trS) * (dtb / 25);
+    const lay = (1 - q.follow) + q.follow * Math.max(0.15, Math.min(1.8, (this.tr / this.trS) ** 1.5));
 
     for (const v of this.voices) {
       const target = v.on ? 1 : 0;
@@ -200,13 +214,17 @@ class DriftProcessor extends AudioWorkletProcessor {
       v.sg += ((v.on ? 0 : 1) - v.sg) * (1 - Math.exp(-dtb / (p.release * 0.7))); // sag: pitch sinks as it fades
       v.tph = (v.tph + q.tremRate * dtb) % 1; v.wph = (v.wph + q.wowRate * dtb) % 1;
       const cents = v.dr * 3.46 * q.drift + q.wow * sin1(v.wph) - q.sag * v.sg;
-      const fr0 = v.f * Math.pow(2, cents / 1200);
+      const fr0 = v.f * Math.pow(2, cents / 1200); v.fr0 = fr0;
       const base = (fr0 / sr) * N;
       const sp = q.spread * 0.000578; // cents → ratio
       const incL = base * (1 - sp), incR = base * (1 + sp);
       const fc = Math.min(16000, fr0 * (q.toneLo + (q.toneHi - q.toneLo) * v.bl));
       const lpk = 1 - Math.exp((-TAU * fc) / sr);
-      const trem = 1 - q.trem * (0.5 + 0.5 * sin1(v.tph));
+      // Swell: every few seconds each voice picks a new level and drifts to it, so the texture breathes.
+      if ((v.swN -= dtb) <= 0) { v.swN = 3 + Math.random() * 9; v.swT = Math.random() ** 1.5; }
+      v.sw += (v.swT - v.sw) * (1 - Math.exp(-dtb / 3.5));
+      const swg = Math.pow(10, -q.swell * 30 * (0.65 * this.gs + 0.35 * v.sw) / 20);
+      const trem = (1 - q.trem * (0.5 + 0.5 * sin1(v.tph))) * swg * eq(fr0); v.swg = swg;
       // Partials: block-rate envelopes (grow in, or ring and die).
       const pg = [0, 0, 0], pinc = [0, 0, 0], ptab = [0, 0, 0];
       for (let k = 0; k < 3; k++) {
@@ -215,11 +233,11 @@ class DriftProcessor extends AudioWorkletProcessor {
         let e = g; if (pin > 0.01) e *= 1 - Math.exp(-v.age / pin); if (pdec > 0.01) e *= Math.exp(-v.age / pdec);
         const r = q['p' + (k + 1) + 'r'];
         if (fr0 * r > 15000) continue;
-        pg[k] = e; pinc[k] = fr0 * r / sr; ptab[k] = q['p' + (k + 1) + 't'];
+        pg[k] = e * lay * eq(fr0 * r) / eq(fr0); pinc[k] = fr0 * r / sr; ptab[k] = q['p' + (k + 1) + 't'];
       }
-      const subInc = fr0 * 0.5 / sr, subG = q.sub;
+      const subInc = fr0 * 0.5 / sr, subG = q.sub * lay;
       // Breath: noise through a band-pass at the note (TPT state-variable filter).
-      const bG = q.breath;
+      const bG = q.breath * lay * eq(fr0 * q.breathR) / eq(fr0);
       let ba1 = 0, ba2 = 0, ba3 = 0, bk = 1;
       if (bG > 1e-3) {
         const gg = Math.tan(Math.PI * Math.min(0.45 * sr, fr0 * q.breathR) / sr); bk = 1 / Math.max(0.5, q.breathQ);
@@ -231,7 +249,7 @@ class DriftProcessor extends AudioWorkletProcessor {
       if (q.sparkle > 1e-3 && v.on && Math.random() < q.sparkle * dtb) {
         const g = v.gr.find((x) => !x.on);
         const R = [2, 3, 4, 5, 6, 8][(Math.random() * 6) | 0];
-        if (g && fr0 * R < 12000) Object.assign(g, { on: true, ph: 0, inc: fr0 * R / sr, t: 0, dec: q.sparkleDec * (0.6 + Math.random() * 0.8), pan: Math.random(), amp: 0.5 / Math.sqrt(R) });
+        if (g && fr0 * R < 12000) Object.assign(g, { on: true, ph: 0, inc: fr0 * R / sr, t: 0, dec: q.sparkleDec * (0.6 + Math.random() * 0.8), pan: Math.random(), amp: 0.5 / Math.sqrt(R) * eq(fr0 * R) / eq(fr0) * lay });
       }
       let phL = v.phL, phR = v.phR, lpL = v.lpL, lpR = v.lpR, pp = v.pp, sub = v.sub, b1 = v.b1, b2 = v.b2;
       const tg = q.tableG;
@@ -262,7 +280,7 @@ class DriftProcessor extends AudioWorkletProcessor {
       v.phL = phL; v.phR = phR; v.lpL = lpL; v.lpR = lpR; v.sub = sub; v.b1 = b1; v.b2 = b2;
       for (const g of v.gr) {
         if (!g.on) continue;
-        const gl = Math.cos(g.pan * Math.PI / 2), gr = Math.sin(g.pan * Math.PI / 2), A = g.amp * norm * q.gain * Math.min(1, v.a * 3);
+        const gl = Math.cos(g.pan * Math.PI / 2), gr = Math.sin(g.pan * Math.PI / 2), A = g.amp * norm * q.gain * Math.min(1, v.a * 3) * v.swg * eq(v.fr0);
         for (let j = 0; j < n; j++) {
           g.ph += g.inc; if (g.ph >= 1) g.ph -= 1; g.t += 1 / sr;
           const e = (1 - Math.exp(-g.t / 0.006)) * Math.exp(-g.t / g.dec), x = sin1(g.ph) * e * A;

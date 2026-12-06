@@ -115,11 +115,11 @@ export function registerOffline(swUrl) {
  *   input → glue compressor → look-ahead limiter (−1 dBFS ceiling) → mute → destination
  * Returns { input, mute(on), muted, onMeter }.
  */
-export async function createMaster(ctx, { ceilingDb = -1 } = {}) {
+export async function createMaster(ctx, { ceilingDb = -1, glue: G = {}, makeup: mk = 1.5 } = {}) {
   await addWorklet(ctx, new URL('./limiter.worklet.js', import.meta.url).href);
   const input = new GainNode(ctx);
-  const glue = new DynamicsCompressorNode(ctx, { threshold: -28, knee: 10, ratio: 3, attack: 0.02, release: 0.3 });
-  const makeup = new GainNode(ctx, { gain: 1.5 });
+  const glue = new DynamicsCompressorNode(ctx, { threshold: -28, knee: 10, ratio: 3, attack: 0.02, release: 0.3, ...G });
+  const makeup = new GainNode(ctx, { gain: mk });
   const limiter = new AudioWorkletNode(ctx, 'limiter', {
     numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
     processorOptions: { ceilingDb, lookahead: 0.003, release: 0.15 },

@@ -3,7 +3,7 @@
 // on release; echoes and loops are allowed to ring on naturally.
 //
 // Programs:
-//   lpf     low-pass sweep        X cutoff           Y resonance
+//   lpf     low-pass sweep        X closes (open at the left)  Y resonance
 //   hpf     high-pass sweep       X cutoff           Y resonance
 //   delay   ping-pong echo        X time             Y feedback
 //   loop    freeze and stutter    X loop length      Y speed (pitch)
@@ -110,7 +110,7 @@ class FxPad extends AudioWorkletProcessor {
 
       if (prog === 'lpf' || prog === 'hpf') {
         if ((j & 15) === 0) {
-          fc = prog === 'lpf' ? 60 * Math.pow(2, x * 8.3) : 30 * Math.pow(2, x * 9);
+          fc = prog === 'lpf' ? 60 * Math.pow(2, (1 - x) * 8.3) : 30 * Math.pow(2, x * 9);
           const g = Math.tan(Math.PI * Math.min(fc, sr * 0.45) / sr); fk = 1 / (0.6 + y * y * 14);
           fa1 = 1 / (1 + g * (g + fk)); fa2 = g * fa1; fa3 = g * fa2;
         }

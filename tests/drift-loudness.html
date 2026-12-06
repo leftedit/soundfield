@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>Drift loudness</title><pre id="out">running…</pre>
+<script type="module">
+// Renders every Drift sound through the app's real chain (worklet → brightness filter → dry/reverb → master)
+// in low, mid and high registers, and reports perceived loudness (K-weighted, like LUFS), its range
+// over time (LRA: 10th–95th percentile of 3 s loudness), and the meter peak the app would show.
+import { makeReverbIR, createMaster } from '../packages/core-audio/engine.js';
+import { SOUNDS } from '../apps/drift/sounds.js';
+const q = new URLSearchParams(location.search), useMaster = q.get('master') !== '0';
+const sr = 48000, secs = 70, offAt = 60;
+const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+function kw(x) { // ITU-R BS.1770 K-weighting at 48 kHz
+  const y = new Float32Array(x.length);
+  let a1 = 0, a2 = 0, b1 = 0, b2 = 0, c1 = 0, c2 = 0, d1 = 0, d2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const s = 1.53512485958697 * x[i] - 2.69169618940638 * a1 + 1.19839281085285 * a2 + 1.69065929318241 * b1 - 0.73248077421585 * b2;
+    a2 = a1; a1 = x[i]; b2 = b1; b1 = s;
+    const t = s - 2 * c1 + c2 + 1.99004745483398 * d1 - 0.99007225036621 * d2;
+    c2 = c1; c1 = s; d2 = d1; d1 = t; y[i] = t;
+  }
+  return y;
+}
+async function render(S, root) {
+  const ctx = new OfflineAudioContext(2, sr * secs, sr);
+  await ctx.audioWorklet.addModule('../apps/drift/drift.worklet.js');
+  const ph = S.phys;
+  const node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { report: false, sound: S.sound,
+    params: { tension: ph.tension, hold: ph.hold, damp: 4 * 0.02 ** ph.sustain, wind: ph.wind, level: 0.8 * 0.75, attack: ph.attack, release: ph.release },
+    voices: [] } });
+  const lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5, frequency: 250 * 2 ** (ph.bright * 6.2) });
+  const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
+  const dry = new GainNode(ctx, { gain: 1 - ph.space * 0.45 }), wet = new GainNode(ctx, { gain: ph.space * 0.9 });
+  node.connect(lp); lp.connect(dry); lp.connect(conv); conv.connect(wet);
+  if (useMaster) { const m = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 }); dry.connect(m.input); wet.connect(m.input); }
+  else { dry.connect(ctx.destination); wet.connect(ctx.destination); }
+  [0, 7, 12].forEach((t, i) => node.port.postMessage({ type: 'voice', i, on: true, freq: hz(root + t) }));
+  ctx.suspend(offAt).then(() => { for (let i = 0; i < 3; i++) node.port.postMessage({ type: 'voice', i, on: false }); ctx.resume(); });
+  const buf = await ctx.startRendering();
+  const L = buf.getChannelData(0), R = buf.getChannelData(1), kL = kw(L), kR = kw(R);
+  let peak = 0; for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+  const st = []; // short-term (3 s) loudness every 0.5 s while held
+  for (let t = 3; t <= offAt; t += 0.5) {
+    let e = 0; for (let i = (t - 3) * sr; i < t * sr; i++) e += kL[i] * kL[i] + kR[i] * kR[i];
+    st.push(-0.691 + 10 * Math.log10(e / (3 * sr) + 1e-12));
+  }
+  const s = st.slice().sort((a, b) => a - b), pc = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
+  const integ = 10 * Math.log10(st.reduce((a, b) => a + 10 ** (b / 10), 0) / st.length);
+  return { lufs: integ, lra: pc(0.95) - pc(0.1), peak: 20 * Math.log10(peak), stMax: s[s.length - 1] };
+}
+const rows = [];
+for (const S of SOUNDS) {
+  const r = {};
+  for (const [reg, root] of [['low', 38], ['mid', 50], ['high', 62]]) r[reg] = await render(S, root);
+  rows.push([S.id, r]);
+}
+window.RESULT = rows;
+document.getElementById('out').textContent = 'done';
+</script>

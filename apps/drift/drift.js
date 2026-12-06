@@ -114,7 +114,8 @@ import { SOUNDS } from './sounds.js';
       lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5 });
       const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);
-      master = await createMaster(ctx, { ceilingDb: -1 });
+      // A light touch: only the loudest moments are eased, so quiet passages stay quiet (ambient needs room to breathe).
+      master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
       const fx = await fxPad.attach(ctx, addWorklet);
       const sum = new GainNode(ctx);
       node.connect(lp); lp.connect(dry); lp.connect(conv); conv.connect(wet);

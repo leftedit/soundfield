@@ -8,7 +8,7 @@
 // beat: optional () => seconds per beat. When given, Delay and Loop snap to beat fractions.
 
 const FX = [
-  ['lpf', 'Low-pass', 'Cutoff', 'Resonance'], ['hpf', 'High-pass', 'Cutoff', 'Resonance'],
+  ['lpf', 'Low-pass', 'Darker', 'Resonance'], ['hpf', 'High-pass', 'Cutoff', 'Resonance'],
   ['delay', 'Delay', 'Time', 'Feedback'], ['loop', 'Loop', 'Length', 'Speed'],
   ['pitch', 'Pitch', 'Shift (semitones)', 'Feedback'], ['flanger', 'Flanger', 'Rate', 'Depth'],
   ['crush', 'Lo-fi', 'Lower sample rate', 'Fewer bits'], ['ring', 'Ring mod', 'Pitch', 'Mix'],
@@ -21,7 +21,7 @@ const lg = (v, base, oct) => Math.log2(v / base) / oct;
 const hz = (f) => (f >= 1000 ? `${+(f / 1000).toFixed(1)}k` : `${f}`);
 const zones = (divs) => divs.map(([, l], i) => [(i + 0.5) / divs.length, l.replace(' beat', '')]);
 const SCALES = {
-  lpf: { x: [100, 300, 1000, 3000, 10000].map((f) => [lg(f, 60, 8.3), hz(f)]), y: [[0, 'smooth'], [0.5, 'ringing'], [0.95, 'screaming']] },
+  lpf: { x: [10000, 3000, 1000, 300, 100].map((f) => [1 - lg(f, 60, 8.3), hz(f)]), y: [[0, 'smooth'], [0.5, 'ringing'], [0.95, 'screaming']] },
   hpf: { x: [50, 200, 1000, 4000, 15000].map((f) => [lg(f, 30, 9), hz(f)]), y: [[0, 'smooth'], [0.5, 'ringing'], [0.95, 'screaming']] },
   delay: { x: [[0.05, '50ms'], [0.1, '100ms'], [0.25, '250ms'], [0.5, '500ms'], [1, '1s']].map(([t, l]) => [lg(t, 0.03, 5.3), l]), xSync: zones(DELAY_DIVS).filter((_, i) => i % 2 === 1), y: [[0.05, '1 echo'], [0.45, 'a few'], [0.8, 'many'], [0.97, 'endless']] },
   loop: { x: [[0.03, '30ms'], [0.1, '100ms'], [0.25, '250ms'], [0.5, '500ms'], [1, '1s']].map(([t, l]) => [lg(t, 0.025, 5.3), l]), xSync: zones(LOOP_DIVS), y: [[0.02, '½× down'], [0.5, '1× normal'], [0.98, '2× up']] },
