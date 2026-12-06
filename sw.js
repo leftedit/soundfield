@@ -1,5 +1,5 @@
 // Offline support: pre-caches the app shell; serves network-first so updates show immediately.
-const CACHE = 'soundfield-v0.25';
+const CACHE = 'soundfield-v0.26';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon.svg',
   './packages/core-audio/engine.js', './packages/core-audio/scales.js', './packages/gesture/gesture.js',

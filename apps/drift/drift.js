@@ -20,8 +20,9 @@ import { SOUNDS } from './sounds.js';
     { id: 'space', label: 'Space', min: 0, max: 1, def: 0.45 },
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
     { id: 'tiltAmt', label: 'Tilt amount', min: 0, max: 1, def: 0.5 },
+    { id: 'perc', label: 'Percussion', min: 0, max: 1, def: 0.5 },
   ];
-  const DEF = { sound: 'scan', key: 2, scale: 'Pentatonic major', oct: 2, tilt: true, chords: false, prog: 'Float', auto: true, every: 8 };
+  const DEF = { percOn: false, sound: 'scan', key: 2, scale: 'Pentatonic major', oct: 2, tilt: true, chords: false, prog: 'Float', auto: true, every: 8 };
   for (const s of SLIDERS) DEF[s.id] = s.def;
   let S = { ...DEF };
   try { Object.assign(S, JSON.parse(localStorage.getItem('drift.v0') || '{}')); } catch {}
@@ -63,10 +64,14 @@ import { SOUNDS } from './sounds.js';
   $('#calm').addEventListener('click', () => node?.port.postMessage({ type: 'reset' }));
 
   // ---------- top bar ----------
-  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#soundsBtn'), 'sounds', 'Sounds'); iconBtn($('#chordsBtn'), 'chords', 'Chord progressions'); iconBtn($('#fxBtn'), 'fx', 'Effects pad');
+  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#soundsBtn'), 'sounds', 'Sounds'); iconBtn($('#chordsBtn'), 'chords', 'Chord progressions'); iconBtn($('#percBtn'), 'perc', 'Nature percussion'); iconBtn($('#fxBtn'), 'fx', 'Effects pad');
   $('#chordsBtn').addEventListener('click', () => setChordMode(!S.chords));
   $('#chordsBtn').setAttribute('aria-pressed', String(!!S.chords)); document.body.classList.toggle('chords', !!S.chords); iconBtn($('#tune'), 'settings', 'Settings');
   linkPanel($('#tune'), $('#sheet')); linkPanel($('#soundsBtn'), $('#sounds'));
+  // Nature percussion: the loop fires hits as it swings (see the worklet), which echo away.
+  function setPerc(on) { S.percOn = on; save(); $('#percBtn').setAttribute('aria-pressed', String(on)); node?.port.postMessage({ type: 'perc', on, amount: S.perc }); }
+  $('#percBtn').addEventListener('click', () => setPerc(!S.percOn));
+  $('#percBtn').setAttribute('aria-pressed', String(!!S.percOn));
 
   // ---------- sounds ----------
   const snd = () => SOUNDS.find((x) => x.id === S.sound) || SOUNDS[0];
@@ -89,6 +94,7 @@ import { SOUNDS } from './sounds.js';
   // ---------- audio ----------
   let ctx = null, node = null, lp = null, dry = null, wet = null, master = null;
   let shape = new Float32Array(N), amps = new Float32Array(MAXV), energy = 0;
+  const ripples = []; // percussion hits to draw: where on the ring, how hard, which echo
 
   function params() {
     return {
@@ -99,6 +105,7 @@ import { SOUNDS } from './sounds.js';
   function apply() {
     if (!node) return;
     node.port.postMessage({ type: 'params', params: params() });
+    node.port.postMessage({ type: 'perc', on: !!S.percOn, amount: S.perc });
     const t = ctx.currentTime;
     lp.frequency.setTargetAtTime(250 * Math.pow(2, S.bright * 6.2), t, 0.05);
     wet.gain.setTargetAtTime(S.space * 0.9, t, 0.05);
@@ -110,7 +117,7 @@ import { SOUNDS } from './sounds.js';
     try {
       ctx = await createContext();
       await addWorklet(ctx, new URL('./drift.worklet.js', import.meta.url).href);
-      node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { params: params(), sound: snd().sound } });
+      node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2], processorOptions: { params: params(), sound: snd().sound } });
       lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5 });
       const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);
@@ -118,9 +125,10 @@ import { SOUNDS } from './sounds.js';
       master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
       const fx = await fxPad.attach(ctx, addWorklet);
       const sum = new GainNode(ctx);
-      node.connect(lp); lp.connect(dry); lp.connect(conv); conv.connect(wet);
+      node.connect(lp, 0); lp.connect(dry); lp.connect(conv); conv.connect(wet);
+      node.connect(conv, 1); // percussion echoes, drifting into the distance
       dry.connect(sum); wet.connect(sum); sum.connect(fx); fx.connect(master.input);
-      node.port.onmessage = (e) => { const m = e.data; if (m.type === 'state') { shape = m.x; amps = Float32Array.from(m.amps); energy = m.energy; } };
+      node.port.onmessage = (e) => { const m = e.data; if (m.type === 'state') { shape = m.x; amps = Float32Array.from(m.amps); energy = m.energy; } else if (m.type === 'hits') { const t = performance.now(); for (const h of m.hits) ripples.push({ ...h, t }); if (ripples.length > 60) ripples.splice(0, ripples.length - 60); } };
       apply();
       autoSuspend(ctx);
       keepAwake();
@@ -386,6 +394,18 @@ import { SOUNDS } from './sounds.js';
       for (let i = 0; i < N; i++) { const p = pts[i], q = pts[(i + 1) % N], m = mid(p, q); g.quadraticCurveTo(p[0], p[1], m[0], m[1]); }
       g.closePath();
       g.lineWidth = w; g.strokeStyle = `rgba(${col},${a})`; g.stroke();
+    }
+
+    // Percussion: a ripple where each hit fired; its echoes ripple further out, smaller and fainter.
+    const now = performance.now();
+    for (let k = ripples.length - 1; k >= 0; k--) {
+      const h = ripples[k], age = (now - h.t) / 1400;
+      if (age >= 1) { ripples.splice(k, 1); continue; }
+      const i = Math.round((h.a / TAU) * N) % N, rr = R * (1 + (node ? shape[i] : 0)) + h.rep * 16;
+      const x = cx + Math.cos(h.a) * rr, y = cy + Math.sin(h.a) * rr;
+      g.beginPath(); g.arc(x, y, 3 + age * (10 + 26 * h.g) / (1 + h.rep * 0.3), 0, TAU);
+      g.strokeStyle = `rgba(${h.rep ? '238,243,238' : '255,138,107'},${(1 - age) * (0.25 + 0.6 * h.g) / (1 + h.rep * 0.6)})`;
+      g.lineWidth = 1.5; g.stroke();
     }
 
     // Fingers.

@@ -5,7 +5,7 @@
 // over time (LRA: 10th–95th percentile of 3 s loudness), and the meter peak the app would show.
 import { makeReverbIR, createMaster } from '../packages/core-audio/engine.js';
 import { SOUNDS } from '../apps/drift/sounds.js';
-const q = new URLSearchParams(location.search), useMaster = q.get('master') !== '0';
+const q = new URLSearchParams(location.search), useMaster = q.get('master') !== '0', perc = q.get('perc'), only = q.get('only'), drone = q.get('drone') !== '0';
 const sr = 48000, secs = 70, offAt = 60;
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 function kw(x) { // ITU-R BS.1770 K-weighting at 48 kHz
@@ -23,16 +23,21 @@ async function render(S, root) {
   const ctx = new OfflineAudioContext(2, sr * secs, sr);
   await ctx.audioWorklet.addModule('../apps/drift/drift.worklet.js');
   const ph = S.phys;
-  const node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { report: false, sound: S.sound,
+  const node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2], processorOptions: { report: false, sound: S.sound,
     params: { tension: ph.tension, hold: ph.hold, damp: 4 * 0.02 ** ph.sustain, wind: ph.wind, level: 0.8 * 0.75, attack: ph.attack, release: ph.release },
     voices: [] } });
   const lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5, frequency: 250 * 2 ** (ph.bright * 6.2) });
   const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
   const dry = new GainNode(ctx, { gain: 1 - ph.space * 0.45 }), wet = new GainNode(ctx, { gain: ph.space * 0.9 });
-  node.connect(lp); lp.connect(dry); lp.connect(conv); conv.connect(wet);
+  node.connect(lp, 0); lp.connect(dry); lp.connect(conv); conv.connect(wet); node.connect(conv, 1);
+  if (perc) node.port.postMessage({ type: 'perc', on: true, amount: +perc });
   if (useMaster) { const m = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 }); dry.connect(m.input); wet.connect(m.input); }
   else { dry.connect(ctx.destination); wet.connect(ctx.destination); }
   [0, 7, 12].forEach((t, i) => node.port.postMessage({ type: 'voice', i, on: true, freq: hz(root + t) }));
+  if (!drone) node.port.postMessage({ type: 'sound', sound: { ...S.sound, gain: 0 } });
+  // Pull and let go part-way through, as a player would.
+  ctx.suspend(20).then(() => { node.port.postMessage({ type: 'grab', id: 1, angle: 1.2, width: 3, target: 0.9 }); ctx.resume(); });
+  ctx.suspend(21.5).then(() => { node.port.postMessage({ type: 'release', id: 1 }); ctx.resume(); });
   ctx.suspend(offAt).then(() => { for (let i = 0; i < 3; i++) node.port.postMessage({ type: 'voice', i, on: false }); ctx.resume(); });
   const buf = await ctx.startRendering();
   const L = buf.getChannelData(0), R = buf.getChannelData(1), kL = kw(L), kR = kw(R);
@@ -47,7 +52,7 @@ async function render(S, root) {
   return { lufs: integ, lra: pc(0.95) - pc(0.1), peak: 20 * Math.log10(peak), stMax: s[s.length - 1] };
 }
 const rows = [];
-for (const S of SOUNDS) {
+for (const S of SOUNDS.filter((x) => !only || only.split(',').includes(x.id))) {
   const r = {};
   for (const [reg, root] of [['low', 38], ['mid', 50], ['high', 62]]) r[reg] = await render(S, root);
   rows.push([S.id, r]);

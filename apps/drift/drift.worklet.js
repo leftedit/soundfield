@@ -37,6 +37,144 @@ const SND = {
 };
 // Equal loudness, roughly: the ear hears 1–4 kHz far louder than the bass, so higher sounds are turned down.
 const eq = (f) => Math.max(0.35, Math.min(1.15, Math.pow(f / 250, -0.32)));
+
+// ---------- Nature percussion ----------
+// Twelve sensors sit around the loop. When the loop swings through its resting line at a sensor
+// fast enough (compared with how it usually moves), that sensor may fire a hit: the loop's own
+// motion decides when, where and how hard. Where on the ring it fires picks the sound (ground
+// sounds at the bottom, air and water at the top) and which way the loop was moving picks between
+// two. Each hit then echoes away: every repeat is quieter, darker, wider and further into the
+// reverb, and the gaps either quicken (a flutter, when the loop swung outward) or stretch (inward).
+const SENS = 12;
+const KINDS = {
+  //        target Hz, partial ratios, levels, decays (s),  pitch start, noise: level, band Hz (× f if <20), Q, decay, grains
+  earth:  { f: 70, r: [1, 2.3], a: [1, 0.15], d: [0.32, 0.08], pe: 1.8, pt: 0.03, n: 0.12, nb: 220, nq: 0.7, nd: 0.02 },
+  hollow: { f: 320, r: [1, 2.02, 3.1], a: [1, 0.3, 0.12], d: [0.16, 0.07, 0.04], n: 0.18, nb: 1, nq: 3, nd: 0.008 },
+  wood:   { f: 620, r: [1, 2.76, 5.4], a: [1, 0.45, 0.25], d: [0.1, 0.045, 0.022], n: 0.3, nb: 2200, nq: 1, nd: 0.003 },
+  pebble: { f: 2400, r: [1, 1.63], a: [0.5, 0.35], d: [0.014, 0.01], n: 0.7, nb: 4200, nq: 2, nd: 0.004, gr: [2, 0.025, 0.06] },
+  seed:   { f: 3000, r: [], a: [], d: [], n: 1, nb: 3600, nq: 1.4, nd: 0.006, gr: [9, 0.004, 0.13] },
+  leaf:   { f: 2000, r: [], a: [], d: [], n: 0.8, nb: 2300, nq: 0.8, nd: 0.11, na: 0.03 },
+  drop:   { f: 950, r: [1, 2.3], a: [1, 0.08], d: [0.06, 0.02], pe: 0.55, pt: 0.012 },
+  tick:   { f: 4800, r: [], a: [], d: [], n: 1, nb: 5200, nq: 6, nd: 0.003, gr: [4, 0.016, 0.02] },
+};
+// Regions from the bottom of the ring to the top: [swinging outward, swinging inward].
+const REGIONS = [['earth', 'hollow'], ['wood', 'pebble'], ['seed', 'leaf'], ['drop', 'tick']];
+
+class Perc {
+  constructor(sr) {
+    this.sr = sr; this.on = false; this.amount = 0.5;
+    this.hits = []; this.queue = []; this.now = 0; this.next = 0;
+    this.px = new Float32Array(SENS); this.ready = new Float64Array(SENS);
+    this.vRef = 0; this.events = []; this.tokens = 1;
+  }
+  // Called once per block with the loop state; decides whether anything fires.
+  sense(x, v, p, freqs, n) {
+    const sr = this.sr; this.now += n;
+    let m = 0; for (let i = 0; i < N; i++) m += Math.abs(v[i]); m /= N;
+    this.vRef = this.vRef ? this.vRef + (m - this.vRef) * (n / sr / 20) : m; // ~20 s memory of how it usually moves
+    // Echoes due now.
+    for (let i = this.queue.length - 1; i >= 0; i--) { const e = this.queue[i]; if (e.at <= this.now) { this.queue.splice(i, 1); this.spawn(e, freqs); } }
+    if (!this.on) { for (let i = 0; i < SENS; i++) this.px[i] = x[Math.round(i * N / SENS)]; return; }
+    const a = this.amount, thr = 1 + (1 - a) * 1.6;
+    // Budget: on its own the loop may only fire every so often (about one hit per 25 s at the lowest
+    // setting, one every 2 s at the highest). A strong swing (a pull and release) can spend beyond it.
+    this.tokens = Math.min(1 + 3 * a, this.tokens + (n / sr) * (0.04 + 0.46 * a * a));
+    for (let i = 0; i < SENS; i++) {
+      const idx = Math.round(i * N / SENS), xi = x[idx], vi = v[idx], was = this.px[i]; this.px[i] = xi;
+      if ((xi > 0) === (was > 0) || this.now < this.ready[i] || this.now < this.next) continue;
+      const sp = Math.abs(vi) / (this.vRef + 1e-6);
+      if (sp < thr || Math.random() > 0.15 + 0.55 * a) continue;
+      const st = Math.min(1, sp / (thr * 3));
+      if (this.tokens < 1 && !(st > 0.7 && this.tokens > -2)) continue;
+      this.tokens -= 1;
+      this.fire(i, vi > 0, st, p, freqs);
+    }
+    // Now and then, even a still loop lets something fall.
+    if (this.tokens >= 1 && Math.random() < a * 0.04 * n / sr) this.tokens -= 1, this.fire((Math.random() * SENS) | 0, Math.random() < 0.5, 0.1 + Math.random() * 0.2, p, freqs);
+  }
+  fire(i, outward, strength, p, freqs) {
+    const sr = this.sr, ang = (i / SENS) * TAU;
+    this.ready[i] = this.now + sr * (1 + Math.random() * 4) / (0.4 + this.amount);
+    this.next = this.now + sr * 0.22;
+    const s = Math.sin(ang); // +1 at the bottom of the screen
+    const reg = s > 0.5 ? 0 : s > 0 ? 1 : s > -0.5 ? 2 : 3;
+    const kind = REGIONS[reg][outward ? 0 : 1];
+    // The loop's character shapes the echoes: more sustain → more repeats; tighter → quicker.
+    const sus = Math.max(0, Math.min(1, 1 - Math.log((p.damp || 0.5) / 0.08) / Math.log(50)));
+    const tight = Math.pow(60000 / (p.tension || 60000), 0.2);
+    const e = {
+      kind, ang, at: this.now, g: 0.15 + 0.85 * Math.pow(strength, 1.5),
+      fKey: null, rep: 0, reps: Math.round(2 + 6 * sus), fb: 0.5 + 0.25 * sus,
+      gap: (0.12 + 0.35 * Math.random()) * tight, ratio: outward ? 0.78 + 0.12 * Math.random() : 1.06 + 0.1 * Math.random(),
+      pan: Math.cos(ang) * 0.6, drift: Math.cos(ang) >= 0 ? 1 : -1, cut: 14000, wet: 0.15, dry: 1, pitch: 1,
+      dec: Math.max(0.6, Math.min(1.6, Math.pow(300 / (p.hold || 300), 0.15))),
+    };
+    this.spawn(e, freqs);
+  }
+  // Start one sounding hit for event e, and queue its next echo.
+  spawn(e, freqs) {
+    const K = KINDS[e.kind], sr = this.sr;
+    if (e.fKey == null) { // tune to a note that is playing, moved into this sound's range
+      let f = K.f;
+      if (freqs.length) { f = freqs[(Math.random() * freqs.length) | 0]; while (f < K.f / 1.42) f *= 2; while (f > K.f * 1.42) f /= 2; }
+      e.fKey = f;
+    }
+    const f = e.fKey * e.pitch * (1 + (Math.random() - 0.5) * 0.02);
+    if (this.hits.length < 24) {
+      const h = { t: 0, f, K, g: e.g, ph: K.r.map(() => Math.random()), env: K.a.slice(), dk: K.d.map((d) => Math.exp(-1 / (d * e.dec * sr))),
+        lp: 0, lpk: 1 - Math.exp(-TAU * Math.min(16000, e.cut) / sr), b1: 0, b2: 0,
+        gl: Math.cos((e.pan + 1) * Math.PI / 4), gr: Math.sin((e.pan + 1) * Math.PI / 4), dry: e.dry, wet: e.wet, grains: null, life: 0 };
+      if (K.n) {
+        const fb = K.nb < 20 ? f * K.nb : K.nb * (0.85 + Math.random() * 0.3) * Math.min(1.3, Math.max(0.75, e.pitch));
+        const gg = Math.tan(Math.PI * Math.min(0.45 * sr, fb) / sr), k = 1 / K.nq;
+        h.a1 = 1 / (1 + gg * (gg + k)); h.a2 = gg * h.a1; h.a3 = gg * h.a2; h.nk = k * Math.sqrt(K.nq);
+        h.nd = Math.exp(-1 / (K.nd * e.dec * sr)); h.na = K.na ? K.na * sr : 0; h.ne = h.na ? 0 : 1;
+        if (K.gr) { const [cnt, gap, spread] = K.gr; h.grains = []; let at = 0; const c = cnt + ((Math.random() * 3) | 0) - 1; for (let j = 0; j < c; j++) { h.grains.push([Math.round(at * sr), 0.4 + Math.random() * 0.6, 0]); at += gap + Math.random() * spread / c; } }
+      }
+      h.life = Math.round(sr * (Math.max(0.05, ...K.d, (K.nd || 0) * 6, (K.na || 0) * 2) * e.dec * 4.6 + (h.grains ? h.grains[h.grains.length - 1][0] / sr : 0)));
+      this.hits.push(h);
+      this.events.push({ a: e.ang, g: e.g, rep: e.rep, kind: e.kind });
+    }
+    if (e.rep < e.reps) {
+      const nx = { ...e, rep: e.rep + 1, at: this.now + Math.round(e.gap * sr) };
+      nx.gap = e.gap * e.ratio; nx.g = e.g * e.fb * (0.8 + Math.random() * 0.35); nx.cut = e.cut * 0.62; nx.wet = Math.min(1, e.wet + 0.2);
+      nx.dry = e.dry * 0.7; nx.pitch = e.pitch * 0.988; nx.pan = Math.max(-1, Math.min(1, e.pan + e.drift * (0.12 + Math.random() * 0.12)));
+      if (nx.g > 0.01) this.queue.push(nx);
+    }
+  }
+  render(L, R, WL, WR, n, gain) {
+    const sr = this.sr;
+    for (let k = this.hits.length - 1; k >= 0; k--) {
+      const h = this.hits[k], K = h.K, nm = K.r.length;
+      for (let j = 0; j < n; j++) {
+        const t = h.t++;
+        let s = 0;
+        if (nm) {
+          const pe = K.pe ? 1 + (K.pe - 1) * Math.exp(-t / (K.pt * sr)) : 1;
+          for (let m = 0; m < nm; m++) {
+            let ph = h.ph[m] + h.f * K.r[m] * pe / sr; ph -= ph | 0; h.ph[m] = ph;
+            s += sin1(ph) * h.env[m]; h.env[m] *= h.dk[m];
+          }
+          if (t < 48) s *= t / 48; // a 1 ms onset: no click, still crisp
+        }
+        if (K.n) {
+          let ne;
+          if (h.grains) { ne = 0; for (const gr of h.grains) { if (t === gr[0]) gr[2] = gr[1]; ne += gr[2]; gr[2] *= h.nd; } }
+          else if (t < h.na) ne = t / h.na;
+          else { ne = h.ne; h.ne *= h.nd; }
+          const v3 = Math.random() * 2 - 1 - h.b2, v1 = h.a1 * h.b1 + h.a2 * v3, v2 = h.b2 + h.a2 * h.b1 + h.a3 * v3;
+          h.b1 = 2 * v1 - h.b1; h.b2 = 2 * v2 - h.b2;
+          s += v1 * h.nk * K.n * ne;
+        }
+        h.lp += (s - h.lp) * h.lpk;
+        const y = h.lp * h.g * gain, d = y * h.dry, w = y * h.wet;
+        L[j] += d * h.gl; R[j] += d * h.gr; WL[j] += w * h.gl; WR[j] += w * h.gr;
+      }
+      if (h.t > h.life) this.hits.splice(k, 1);
+    }
+  }
+}
+
 const VOWELS = [[800, 1150, 2900], [350, 2000, 2800], [270, 2140, 2950], [450, 800, 2830], [325, 700, 2700]]; // a e i o u
 
 class DriftProcessor extends AudioWorkletProcessor {
@@ -88,6 +226,7 @@ class DriftProcessor extends AudioWorkletProcessor {
     this.blocks = 0;
     this.report = o.report !== false;
     this.reportEvery = o.reportEvery || 6;
+    this.perc = new Perc(sampleRate);
     this.port.onmessage = (e) => this.onMsg(e.data);
   }
 
@@ -105,6 +244,7 @@ class DriftProcessor extends AudioWorkletProcessor {
         v.on = !!m.on;
         break;
       }
+      case 'perc': if (m.on != null) this.perc.on = !!m.on; if (m.amount != null) this.perc.amount = m.amount; break;
       case 'reset': this.x.fill(0); this.v.fill(0); break;
     }
   }
@@ -328,6 +468,15 @@ class DriftProcessor extends AudioWorkletProcessor {
         const or = xr - dc[2] + 0.995 * dc[3]; dc[2] = xr; dc[3] = or; R[j] = soft(or) * lvl;
       }
     }
+
+    // Nature percussion: the loop decides when; dry hits go out with the drone, the distance send to the reverb.
+    const W = outputs[1], WL = W && W[0], WR = W && (W[1] || W[0]);
+    if (WL) { WL.fill(0); if (WR !== WL) WR.fill(0); }
+    const pc = this.perc;
+    const freqs = []; for (const v of this.voices) if (v.on) freqs.push(v.ft);
+    pc.sense(this.x, this.v, p, freqs, n);
+    if (pc.hits.length) pc.render(L, R, WL || new Float32Array(n), WR || new Float32Array(n), n, 0.35 * (p.level ?? 0.8));
+    if (pc.events.length && this.report) { this.port.postMessage({ type: 'hits', hits: pc.events }); pc.events = []; } else pc.events.length = 0;
 
     if (this.report && ++this.blocks % this.reportEvery === 0) {
       let e = 0;
