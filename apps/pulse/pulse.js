@@ -1,4 +1,4 @@
-import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
+import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, registerOffline } from '../../packages/core-audio/engine.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
@@ -85,7 +85,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   $('#preset').addEventListener('change', (e) => { S.preset = e.target.value; loadPreset(); save(); });
   $('#tune').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
-  $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); haptic(10); });
+  $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); });
 
   // ---------- top bar ----------
   iconBtn($('#stop'), 'stop', 'Stop'); iconBtn($('#mute'), 'sound', 'Mute');
@@ -94,7 +94,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 
   // ---------- FX pad ----------
   // Delay and Loop lock to the tempo.
-  const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'pulse.fx', haptic, colour: [232, 67, 46], beat: () => 60 / S.bpm });
+  const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'pulse.fx', colour: [232, 67, 46], beat: () => 60 / S.bpm });
   $('#fxBtn').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.remove('open'); });
 
   // ---------- audio ----------
@@ -210,7 +210,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       e.preventDefault(); el.focus({ preventScroll: true });
       try { el.setPointerCapture(e.pointerId); } catch {}
       const now = performance.now();
-      if (now - lastTap < 300) { reset(); lastTap = 0; start = null; haptic(8); return; }
+      if (now - lastTap < 300) { reset(); lastTap = 0; start = null; return; }
       lastTap = now; onStart?.();
       start = { x: e.clientX, y: e.clientY, v: get() };
     });
@@ -263,7 +263,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       $('#r' + i).addEventListener('change', (e) => {
         b.r = SPEEDS[+e.target.value][0];
         node?.port.postMessage({ type: 'rate', i, r: b.r });
-        remember(i, 'r', b.r); haptic(6);
+        remember(i, 'r', b.r);
       });
       for (const k of SHAPE) {
         const el = $(`#k${k.id}${i}`), lab = $(`#kl${k.id}${i}`);
@@ -289,8 +289,8 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
         set: (v) => { b.db = snapDb(posToDb(v)); node?.port.postMessage({ type: 'gain', i, gain: bodyGain(b) }); remember(i, 'db', b.db); syncMixer(); },
         reset: () => { b.db = 0; node?.port.postMessage({ type: 'gain', i, gain: bodyGain(b) }); remember(i, 'db', 0); syncMixer(); },
       });
-      $('#m' + i).addEventListener('click', () => { muted[i] = !muted[i]; sendMutes(); remember(i, 'muted', muted[i]); syncMixer(); haptic(6); });
-      $('#so' + i).addEventListener('click', () => { solo[i] = !solo[i]; sendMutes(); remember(i, 'solo', solo[i]); syncMixer(); haptic(6); });
+      $('#m' + i).addEventListener('click', () => { muted[i] = !muted[i]; sendMutes(); remember(i, 'muted', muted[i]); syncMixer(); });
+      $('#so' + i).addEventListener('click', () => { solo[i] = !solo[i]; sendMutes(); remember(i, 'solo', solo[i]); syncMixer(); });
     });
     // Master fader = the Volume setting (−∞…+6 dB).
     const MASTER_MAX = dbToPos(6);
@@ -346,7 +346,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   }
   $('#mixBtn').addEventListener('click', () => { $('#sheet').classList.remove('open'); $('#mix').classList.toggle('open'); });
   $('#mixClose').addEventListener('click', () => $('#mix').classList.remove('open'));
-  $('#mixReset').addEventListener('click', () => { S.mix[S.preset] = []; loadPreset(); save(); haptic(10); });
+  $('#mixReset').addEventListener('click', () => { S.mix[S.preset] = []; loadPreset(); save(); });
   function apply() {
     if (!node) return;
     node.port.postMessage({ type: 'params', params: { bpm: S.bpm, pull: S.pull, drift: S.drift, level: S.volume * 0.8 } });
@@ -378,7 +378,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       keepAwake();
       $('#mute').disabled = false; $('#stop').disabled = false;
       $('#intro').remove();
-      haptic(12);
     } catch (err) {
       console.error(err);
       $('#err').textContent = 'Audio could not start: ' + (err?.message || err);
@@ -393,7 +392,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     const b = $('#stop');
     iconBtn(b, running ? 'stop' : 'play', running ? 'Stop' : 'Play');
     b.classList.toggle('on', !running);
-    haptic(running ? 10 : 18);
   }
   $('#stop').addEventListener('click', () => setRunning(!running));
   addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); setRunning(!running); } });
@@ -404,7 +402,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     master.mute(on);
     const b = $('#mute');
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); iconBtn(b, on ? 'muted' : 'sound', on ? 'Unmute' : 'Mute');
-    haptic(on ? 20 : 8);
   }
   $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });
   $('#mute').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMute(!master?.muted); } });
@@ -445,7 +442,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     onDown(p) {
       if (!node) return;
       const sIdx = stripAt(p.y);
-      if (sIdx >= 0) { p.data.kind = 'strip'; p.data.strip = sIdx; setStrip(sIdx, p.x); haptic(4); return; }
+      if (sIdx >= 0) { p.data.kind = 'strip'; p.data.strip = sIdx; setStrip(sIdx, p.x); return; }
       if (gest.pointers.size === 2) {
         // Second finger: become a pinch; let go of any body the first finger held.
         for (const q of gest.pointers.values()) {
@@ -456,7 +453,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
         pinch = { d0: Math.max(40, pr.dist), pull0: S.pull };
         return;
       }
-      if (Math.hypot(p.x - cx, p.y - cy) < rIn * 0.85) { p.data = { kind: 'tempo', y0: p.y, bpm0: S.bpm, tick: Math.round(S.bpm / 2) }; haptic(5); return; }
+      if (Math.hypot(p.x - cx, p.y - cy) < rIn * 0.85) { p.data = { kind: 'tempo', y0: p.y, bpm0: S.bpm, tick: Math.round(S.bpm / 2) }; return; }
       const ring = ringAt(p.x, p.y);
       if (ring < 0 || p.y > stripTop(0) - 6) { p.data.kind = 'none'; return; }
       p.data = { kind: 'ring', ring, moved: false, t0: performance.now(), last: null };
@@ -474,15 +471,14 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
         p.data.dragged = true;
         S.bpm = clamp(Math.round(p.data.bpm0 + (p.data.y0 - p.y) / 4), 40, 180); // 4 px per bpm, up = faster
         $('#s-bpm').value = S.bpm; $('#o-bpm').textContent = S.bpm;
-        const tk = Math.round(S.bpm / 2); if (tk !== p.data.tick) { p.data.tick = tk; haptic(4); }
+        const tk = Math.round(S.bpm / 2); if (tk !== p.data.tick) { p.data.tick = tk; }
         apply();
         return;
       }
       if (k !== 'ring') return;
-      if (!p.data.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > 8) { p.data.moved = true; haptic(5); }
+      if (!p.data.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > 8) { p.data.moved = true; }
       if (!p.data.moved) return;
       const ph = phaseAt(p.x, p.y);
-      if (p.data.last != null) { let d = ph - p.data.last; d -= Math.round(d); if (p.data.last + d >= 1 || p.data.last + d < 0) haptic(14); }
       p.data.last = ph; p.data.ph = ph;
       node.port.postMessage({ type: 'hold', i: p.data.ring, phase: ph });
     },
@@ -493,7 +489,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
           const i = p.data.ring;
           muted[i] = !muted[i];
           sendMutes(); remember(i, 'muted', muted[i]); syncMixer();
-          haptic(muted[i] ? 6 : 12);
         } else if (p.data.moved) node.port.postMessage({ type: 'release', i: p.data.ring });
       }
       if (k === 'tempo' && !p.data.dragged && performance.now() - p.t0 < 400) setRunning(!running);

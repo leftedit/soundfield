@@ -1,4 +1,4 @@
-import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
+import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, registerOffline } from '../../packages/core-audio/engine.js';
 import { NOTE_NAMES, SCALES, scaleNotes, midiToHz } from '../../packages/core-audio/scales.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
@@ -53,7 +53,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
     iconBtn(b, on ? 'muted' : 'sound', on ? 'Unmute' : 'Mute');
-    haptic(on ? 20 : 8);
   }
   $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });
   $('#mute').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMute(!master?.muted); } });
@@ -69,7 +68,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   linkPanel($('#tune'), $('#sheet'));
 
   // ---------- FX pad ----------
-  const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'drift.fx', haptic, colour: [255, 138, 107] });
+  const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'drift.fx', colour: [255, 138, 107] });
 
   // ---------- audio ----------
   let ctx = null, node = null, lp = null, dry = null, wet = null, master = null;
@@ -119,7 +118,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       }
       $('#mute').disabled = false;
       $('#intro').remove();
-      haptic(12);
     } catch (err) {
       console.error(err);
       $('#err').textContent = 'Audio could not start: ' + (err?.message || err);
@@ -149,7 +147,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       owner[v] = i; d.on = true; d.voice = v; d.since = performance.now();
       node?.port.postMessage({ type: 'voice', i: v, on: true, freq: notes[i].freq });
     }
-    if (!quiet) haptic(10);
   }
   function retune() {
     if (S.chords) { if (node) playChord(ci, true); return; }
@@ -218,7 +215,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       if (k < notes.length) node?.port.postMessage({ type: 'voice', i: k, on: true, freq: midiToHz(notes[k]) });
       else node?.port.postMessage({ type: 'voice', i: k, on: false });
     }
-    if (!quiet) haptic(10);
   }
   function setChordMode(on) {
     S.chords = on; save();
@@ -238,7 +234,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   $('#prog').value = S.prog;
   $('#prog').addEventListener('change', (e) => { S.prog = e.target.value; save(); if (S.chords && node) playChord(0); });
   const syncAuto = () => { $('#auto').setAttribute('aria-pressed', String(S.auto)); $('#everyOut').textContent = `${Math.round(S.every)} s`; };
-  $('#auto').addEventListener('click', () => { S.auto = !S.auto; chordAt = performance.now(); save(); syncAuto(); haptic(8); });
+  $('#auto').addEventListener('click', () => { S.auto = !S.auto; chordAt = performance.now(); save(); syncAuto(); });
   $('#every').value = S.every;
   $('#every').addEventListener('input', (e) => { S.every = +e.target.value; save(); syncAuto(); });
   syncAuto();
@@ -308,7 +304,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       }
       p.data.kind = 'grab';
       sendGrab(p);
-      haptic(5);
       startPinch();
     },
     onMove(p) {
@@ -324,7 +319,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     onUp(p) {
       if (p.data.kind !== 'grab') return;
       node?.port.postMessage({ type: 'release', id: p.id });
-      if (Math.abs(p.data.target || 0) > 0.35) haptic(14);
       if (gest.pointers.size < 2) { if (pinch) save(); pinch = null; }
     },
   });

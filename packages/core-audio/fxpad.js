@@ -1,7 +1,7 @@
 // FX pad layer, shared by the tools: an X/Y touch pad over the instrument that plays one
 // effect at a time (see fxpad.worklet.js). It engages while touched; Hold latches it.
 //
-//   const pad = createFxPad({ button, mount, storageKey, haptic, colour, beat });
+//   const pad = createFxPad({ button, mount, storageKey, colour, beat });
 //   const node = await pad.attach(ctx, addWorklet);   // insert node before the master
 //   pad.draw();                                        // call every animation frame
 //
@@ -11,7 +11,7 @@ const FX = [
   ['lpf', 'Low-pass', 'Cutoff', 'Resonance'], ['hpf', 'High-pass', 'Cutoff', 'Resonance'],
   ['delay', 'Delay', 'Time', 'Feedback'], ['loop', 'Loop', 'Length', 'Speed'],
   ['pitch', 'Pitch', 'Shift (semitones)', 'Feedback'], ['flanger', 'Flanger', 'Rate', 'Depth'],
-  ['crush', 'Lo-fi', 'Sample rate', 'Bits'], ['ring', 'Ring mod', 'Pitch', 'Mix'],
+  ['crush', 'Lo-fi', 'Lower sample rate', 'Fewer bits'], ['ring', 'Ring mod', 'Pitch', 'Mix'],
 ];
 // Same lists as the worklet.
 const DELAY_DIVS = [[1 / 16, '1/16'], [1 / 8, '1/8'], [3 / 16, '3/16'], [1 / 4, '1/4'], [1 / 3, '1/3'], [3 / 8, '3/8'], [1 / 2, '1/2'], [2 / 3, '2/3'], [3 / 4, '3/4'], [1, '1 beat']];
@@ -27,7 +27,7 @@ const SCALES = {
   loop: { x: [[0.03, '30ms'], [0.1, '100ms'], [0.25, '250ms'], [0.5, '500ms'], [1, '1s']].map(([t, l]) => [lg(t, 0.025, 5.3), l]), xSync: zones(LOOP_DIVS), y: [[0.02, '½× down'], [0.5, '1× normal'], [0.98, '2× up']] },
   pitch: { x: [-12, -7, -5, 0, 5, 7, 12].map((st) => [(st + 12) / 24, st > 0 ? `+${st}` : st < 0 ? `−${-st}` : '0']), y: [[0.02, 'clean'], [0.5, 'echoes'], [0.98, 'cascade']] },
   flanger: { x: [0.1, 0.5, 1, 2, 5].map((f) => [lg(f, 0.05, 7.3), `${f}Hz`]), y: [[0.02, 'subtle'], [0.5, 'swirl'], [0.98, 'jet']] },
-  crush: { x: [500, 1000, 3000, 8000, 18000].map((f) => [lg(f, 300, 6.2), hz(f)]), y: [4, 6, 8, 12].map((b) => [(b - 4) / 9, `${b}-bit`]) },
+  crush: { x: [18000, 8000, 3000, 1000, 500].map((f) => [1 - lg(f, 300, 6.2), hz(f)]), y: [12, 8, 6, 4].map((b) => [1 - (b - 4) / 9, `${b}-bit`]) },
   ring: { x: [50, 150, 500, 1500].map((f) => [lg(f, 30, 6.5), `${hz(f)}Hz`]), y: [[0.02, 'light'], [0.5, 'half'], [0.98, 'full']] },
 };
 const pick = (divs, x) => divs[Math.min(divs.length - 1, Math.floor(x * divs.length))];
@@ -51,7 +51,7 @@ const CSS = `
 .fxl .tools button[aria-pressed=true]{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
 `;
 
-export function createFxPad({ button, mount, storageKey, haptic = () => {}, colour = [232, 67, 46], beat = null }) {
+export function createFxPad({ button, mount, storageKey, colour = [232, 67, 46], beat = null }) {
   if (!document.getElementById('fxpad-css')) {
     const st = document.createElement('style'); st.id = 'fxpad-css'; st.textContent = CSS; document.head.appendChild(st);
   }
@@ -85,14 +85,14 @@ export function createFxPad({ button, mount, storageKey, haptic = () => {}, colo
     mount.querySelector('.axY').textContent = `↑ ${f[3]}`;
     send({ prog: id });
   }
-  mount.querySelector('.progs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { setProg(b.dataset.p); haptic(6); } });
+  mount.querySelector('.progs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { setProg(b.dataset.p); } });
   setProg(prog);
 
   function setHold(on) { hold = on; holdBtn.setAttribute('aria-pressed', String(on)); if (on && ret) { ret = null; } send({ hold: on, wet: 1 }); }
-  holdBtn.addEventListener('click', () => { setHold(!hold); haptic(8); });
+  holdBtn.addEventListener('click', () => { setHold(!hold); });
   holdBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   function setElastic(on) { elastic = on; elBtn.setAttribute('aria-pressed', String(on)); store(); if (!on && ret) finishReturn(); }
-  elBtn.addEventListener('click', () => { setElastic(!elastic); haptic(8); });
+  elBtn.addEventListener('click', () => { setElastic(!elastic); });
   elBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   setElastic(elastic);
 
@@ -120,7 +120,7 @@ export function createFxPad({ button, mount, storageKey, haptic = () => {}, colo
     if (ptr != null || e.target.closest('.tools')) return;
     ret = null;
     ptr = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch {}
-    point(e); send({ touch: true, wet: 1 }); pad.classList.add('live'); haptic(6);
+    point(e); send({ touch: true, wet: 1 }); pad.classList.add('live');
   });
   pad.addEventListener('pointermove', (e) => { if (e.pointerId === ptr) point(e); });
   function up(e) {

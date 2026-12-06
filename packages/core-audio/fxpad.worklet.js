@@ -9,7 +9,7 @@
 //   loop    freeze and stutter    X loop length      Y speed (pitch)
 //   pitch   pitch shifter         X shift ±12 st     Y feedback (cascades)
 //   flanger jet flanger           X sweep rate       Y depth and feedback
-//   crush   decimator             X sample rate      Y bit depth
+//   crush   decimator             X lower rate       Y fewer bits  (clean at bottom-left)
 //   ring    ring modulator        X carrier pitch    Y mix
 
 const TAU = Math.PI * 2;
@@ -198,9 +198,10 @@ class FxPad extends AudioWorkletProcessor {
         const norm = 0.7 * (1 - fb * 0.6);
         wl = rl * norm - dl * 0.3 * e; wr = rr * norm - dr * 0.3 * e;
       } else if (prog === 'crush') {
-        const rate = 300 * Math.pow(2, x * 6.2) / sr; // 300 Hz … ~22 kHz sample-and-hold
+        // Clean at the bottom-left, crunchier further out (like the other effects, and so Elastic returns to clean).
+        const rate = 300 * Math.pow(2, (1 - x) * 6.2) / sr; // ~22 kHz at the left … 300 Hz at the right
         this.shc += rate; if (this.shc >= 1) { this.shc -= 1; this.sh[0] = dl; this.sh[1] = dr; }
-        const q = Math.pow(2, 3 + y * 9); // 4 … 12 bits
+        const q = Math.pow(2, 3 + (1 - y) * 9); // 12 bits at the bottom … 4 bits at the top
         wl = Math.round(this.sh[0] * q) / q; wr = Math.round(this.sh[1] * q) / q;
       } else if (prog === 'ring') {
         this.rph += (30 * Math.pow(2, x * 6.5)) / sr; if (this.rph > 1) this.rph -= 1; // 30 Hz … 2.7 kHz

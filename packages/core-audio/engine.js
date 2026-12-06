@@ -104,11 +104,6 @@ export function autoSuspend(ctx) {
   });
 }
 
-/** Short haptic tick, where supported (Android Chrome yes, iOS no). */
-export function haptic(ms = 6) {
-  try { navigator.vibrate?.(ms); } catch {}
-}
-
 /** Register the offline service worker when the host allows it (not in sandboxed previews). */
 export function registerOffline(swUrl) {
   if (!('serviceWorker' in navigator)) return;
