@@ -28,6 +28,21 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #mute{min-width:88px;font-weight:600}
 #mute.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 #mute:disabled{opacity:.4}
+@media(max-width:420px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 12px}#mute{min-width:76px}}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(27,26,23,.12)}
+.sheet.open{transform:none}
+.sheet h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.ch{border-top:1px solid var(--line);padding:10px 0 6px}
+.ch .top{display:grid;grid-template-columns:28px minmax(0,1fr) 48px 48px;gap:8px;align-items:center}
+.ch .num{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;background:var(--ink);color:var(--bg);transition:background .05s}
+.ch .num.hit{background:var(--acc)}
+.ch select{width:100%}
+.ch .tog{padding:0;min-width:48px;font-weight:600}
+.ch .tog[aria-pressed=true].m{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ch .tog[aria-pressed=true].s{background:#f2c230;border-color:#c99a10}
+.ch .lvl{display:grid;grid-template-columns:28px minmax(0,1fr) 4.4em;gap:8px;align-items:center}
+.ch output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.ch.off{opacity:.55}
 a{color:var(--dim)}
 #intro{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg)}
 #intro .card{max-width:420px}
@@ -37,9 +52,6 @@ a{color:var(--dim)}
 #intro li{margin:4px 0}
 #begin{background:var(--acc);color:#fff;border:0;font-weight:600;padding:0 26px;font-size:17px}
 #err{color:var(--acc);min-height:1.4em;margin-top:12px}
-#sheet{position:fixed;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(27,26,23,.12)}
-#sheet.open{transform:none}
-#sheet h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
 .row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.6em;align-items:center;gap:10px;min-height:44px}
 .row label{color:var(--dim);font-size:14px}
 .row output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
@@ -47,18 +59,24 @@ a{color:var(--dim)}
 select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 8px}
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .hint{font-size:13px;color:var(--dim);margin:10px 0 0}
-@media (prefers-reduced-motion:reduce){#sheet{transition:none}}
+@media (prefers-reduced-motion:reduce){.sheet{transition:none}}
 </style>
 </head>
 <body>
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v0.2</small></div>
-  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
+  <div class="name">Pulse <small>entrained rhythm v0.3</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
 </div>
 
-<section id="sheet" aria-label="Rhythm settings">
+<section id="mix" class="sheet" aria-label="Mixer">
+  <h2>Mix <button id="mixClose" type="button">Done</button></h2>
+  <div id="channels"></div>
+  <p class="hint">Levels are in dB relative to each sound's natural level. Mix settings are kept separately for each pattern. <button id="mixReset" type="button">Reset this mix</button></p>
+</section>
+
+<section id="sheet" class="sheet" aria-label="Rhythm settings">
   <h2>Rhythm <button id="close" type="button">Done</button></h2>
   <div class="pair">
     <select id="preset" aria-label="Pattern"></select>

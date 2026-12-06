@@ -148,6 +148,8 @@ class PulseProcessor extends AudioWorkletProcessor {
       case 'bodies': this.setBodies(m.list); break;
       case 'mute': if (b) b.muted = !!m.muted; break;
       case 'freq': if (b) { b.freq = m.freq; b.coef(); } break;
+      case 'gain': if (b) b.gain = m.gain; break;
+      case 'voice': if (b) { b.freq = m.freq || b.freq; b.gain = m.gain ?? b.gain; b.setVoice(m.voice); } break;
       case 'hold': {
         if (!b) break;
         // Scrub: follow the finger; crossing the top (in either direction) strikes.

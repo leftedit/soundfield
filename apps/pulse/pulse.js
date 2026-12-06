@@ -80,28 +80,108 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   $('#preset').addEventListener('change', (e) => { S.preset = e.target.value; loadPreset(); save(); });
   $('#key').addEventListener('change', (e) => { S.key = +e.target.value; retune(); save(); });
   $('#scale').addEventListener('change', (e) => { S.scale = e.target.value; retune(); save(); });
-  $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
+  $('#tune').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); haptic(10); });
 
   // ---------- audio ----------
   let ctx = null, node = null, master = null, dry = null, wet = null;
-  let bodies = [], muted = [];
+  let bodies = [], muted = [], solo = [];
   let st = null; // latest engine state
 
+  // Every sound the engine can make: name, calibrated natural level, and how it is pitched
+  // (a fixed frequency, or a scale degree in an octave so it follows the key).
+  const VOICES = {
+    thump: { label: 'Thump', base: 0.9, freq: 46 },
+    bowl: { label: 'Singing bowl', base: 0.32, oct: 3 },
+    drop: { label: 'Water drop', base: 0.22, oct: 5 },
+    brush: { label: 'Brush', base: 0.16 },
+    bell: { label: 'Bell', base: 0.28, oct: 4 },
+    tom: { label: 'Tom', base: 0.6, oct: 2 },
+    wood: { label: 'Woodblock', base: 0.35, freq: 800 },
+    kick: { label: 'Kick', base: 1, freq: 52 },
+    clap: { label: 'Clap', base: 0.55 },
+    hat: { label: 'Hi-hat', base: 0.32 },
+    shaker: { label: 'Shaker', base: 0.2 },
+  };
+  const GROUPS = [['Soft', ['thump', 'bowl', 'drop', 'brush']], ['Pitched', ['bell', 'tom', 'wood']], ['Bright', ['kick', 'clap', 'hat', 'shaker']]];
+  const MIN_DB = -40; // fader bottom = silent
+  const dbToGain = (db) => (db <= MIN_DB ? 0 : Math.pow(10, db / 20));
+  const bodyGain = (b) => (VOICES[b.voice]?.base ?? 0.5) * dbToGain(b.db);
+  const audible = (i) => !muted[i] && (!solo.some(Boolean) || !!solo[i]);
+
   function freqOf(b) {
+    const v = VOICES[b.voice] || {};
     if (b.freq) return b.freq;
-    const notes = scaleNotes(S.key, b.oct ?? 3, S.scale, 12);
-    return notes[b.deg ?? 0].freq;
+    if (v.freq) return v.freq;
+    return scaleNotes(S.key, b.oct ?? v.oct ?? 3, S.scale, 12)[(b.deg ?? 0) % 12].freq;
   }
-  function bodyList() { return bodies.map((b, i) => ({ ...b, freq: freqOf(b), muted: muted[i] })); }
+  function bodyList() { return bodies.map((b, i) => ({ ...b, gain: bodyGain(b), freq: freqOf(b), muted: !audible(i) })); }
+
+  // Mixer changes are remembered per pattern: S.mix[pattern][circle] = { voice, db, muted, solo }.
+  function mixFor(preset) { S.mix = S.mix || {}; return (S.mix[preset] = S.mix[preset] || []); }
+  function remember(i, key, val) { const m = mixFor(S.preset); m[i] = { ...(m[i] || {}), [key]: val }; save(); }
   function loadPreset() {
-    bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b) => ({ ...b }));
-    muted = bodies.map(() => false);
+    const mix = mixFor(S.preset);
+    bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b, i) => {
+      const x = { ...b, deg: b.deg ?? (i * 2) % 5 };
+      x.db = +(20 * Math.log10(b.gain / (VOICES[b.voice]?.base ?? b.gain))).toFixed(1);
+      const o = mix[i];
+      if (o?.voice && o.voice !== b.voice) { x.voice = o.voice; delete x.freq; delete x.oct; }
+      if (o?.db != null) x.db = o.db;
+      return x;
+    });
+    muted = bodies.map((_, i) => !!mix[i]?.muted);
+    solo = bodies.map((_, i) => !!mix[i]?.solo);
     flash = bodies.map(() => 0); prevDisp = bodies.map(() => null);
     node?.port.postMessage({ type: 'bodies', list: bodyList() });
+    renderMixer();
   }
-  function retune() { bodies.forEach((b, i) => { if (!b.freq) node?.port.postMessage({ type: 'freq', i, freq: freqOf(b) }); }); }
+  function sendMutes() { bodies.forEach((_, i) => node?.port.postMessage({ type: 'mute', i, muted: !audible(i) })); }
+  function retune() { bodies.forEach((b, i) => { if (!b.freq && !VOICES[b.voice]?.freq) node?.port.postMessage({ type: 'freq', i, freq: freqOf(b) }); }); }
+
+  // ---------- mixer ----------
+  const fmtDb = (db) => (db <= MIN_DB ? '−∞ dB' : (db > 0 ? '+' : '') + db.toFixed(1) + ' dB');
+  function renderMixer() {
+    const opts = GROUPS.map(([g, list]) => `<optgroup label="${g}">${list.map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('')}</optgroup>`).join('');
+    $('#channels').innerHTML = bodies.map((b, i) => `
+      <div class="ch" id="ch${i}">
+        <div class="top"><span class="num" id="num${i}">${i + 1}</span>
+          <select id="v${i}" aria-label="Circle ${i + 1} sound">${opts}</select>
+          <button class="tog m" id="m${i}" type="button" aria-label="Mute circle ${i + 1}" aria-pressed="false">M</button>
+          <button class="tog s" id="so${i}" type="button" aria-label="Solo circle ${i + 1}" aria-pressed="false">S</button></div>
+        <div class="lvl"><span></span><input id="l${i}" type="range" min="${MIN_DB}" max="6" step="0.5" aria-label="Circle ${i + 1} level"><output id="lo${i}"></output></div>
+      </div>`).join('');
+    bodies.forEach((b, i) => {
+      $('#v' + i).value = b.voice;
+      $('#l' + i).value = b.db;
+      $('#v' + i).addEventListener('change', (e) => {
+        b.voice = e.target.value; delete b.freq; delete b.oct;
+        node?.port.postMessage({ type: 'voice', i, voice: b.voice, freq: freqOf(b), gain: bodyGain(b) });
+        remember(i, 'voice', b.voice);
+      });
+      $('#l' + i).addEventListener('input', (e) => {
+        b.db = +e.target.value;
+        node?.port.postMessage({ type: 'gain', i, gain: bodyGain(b) });
+        remember(i, 'db', b.db); syncMixer();
+      });
+      $('#m' + i).addEventListener('click', () => { muted[i] = !muted[i]; sendMutes(); remember(i, 'muted', muted[i]); syncMixer(); haptic(6); });
+      $('#so' + i).addEventListener('click', () => { solo[i] = !solo[i]; sendMutes(); remember(i, 'solo', solo[i]); syncMixer(); haptic(6); });
+    });
+    syncMixer();
+  }
+  function syncMixer() {
+    bodies.forEach((b, i) => {
+      const m = $('#m' + i); if (!m) return;
+      m.setAttribute('aria-pressed', String(muted[i]));
+      $('#so' + i).setAttribute('aria-pressed', String(solo[i]));
+      $('#ch' + i).classList.toggle('off', !audible(i));
+      $('#lo' + i).textContent = fmtDb(b.db);
+    });
+  }
+  $('#mixBtn').addEventListener('click', () => { $('#sheet').classList.remove('open'); $('#mix').classList.toggle('open'); });
+  $('#mixClose').addEventListener('click', () => $('#mix').classList.remove('open'));
+  $('#mixReset').addEventListener('click', () => { S.mix[S.preset] = []; loadPreset(); save(); haptic(10); });
   function apply() {
     if (!node) return;
     node.port.postMessage({ type: 'params', params: { bpm: S.bpm, pull: S.pull, drift: S.drift, level: S.volume * 0.8 } });
@@ -231,7 +311,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
         if (!p.data.moved && performance.now() - p.data.t0 < 350) {
           const i = p.data.ring;
           muted[i] = !muted[i];
-          node.port.postMessage({ type: 'mute', i, muted: muted[i] });
+          sendMutes(); remember(i, 'muted', muted[i]); syncMixer();
           haptic(muted[i] ? 6 : 12);
         } else if (p.data.moved) node.port.postMessage({ type: 'release', i: p.data.ring });
       }
@@ -258,6 +338,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     g.fillStyle = '#f1e9da'; g.fillRect(0, 0, W, H);
     const n = bodies.length || 8;
     const heard = ctx && st ? heardTime() : 0;
+    const mixOpen = $('#mix').classList.contains('open');
 
     // Centre: how locked the groove is.
     const lock = st ? st.lock : 0.5 + 0.2 * Math.sin(ts / 700);
@@ -280,8 +361,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     for (let i = 0; i < n; i++) {
       const R = bodies.length ? ringR(i) : rIn + (i * (rOut - rIn)) / 7;
       const f = flash[i] || 0;
-      g.setLineDash(muted[i] ? [3, 6] : []);
-      g.strokeStyle = f > 0.02 ? `rgba(232,67,46,${0.25 + 0.6 * f})` : `rgba(27,26,23,${muted[i] ? 0.18 : 0.22})`;
+      g.setLineDash(!audible(i) ? [3, 6] : []);
+      g.strokeStyle = f > 0.02 ? `rgba(232,67,46,${0.25 + 0.6 * f})` : `rgba(27,26,23,${!audible(i) ? 0.18 : 0.22})`;
       g.lineWidth = 1 + 2 * f;
       g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.stroke();
       g.setLineDash([]);
@@ -292,12 +373,13 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       if (held) ph = held.data.ph;
       else if (st) { ph = st.ph[i] + st.rate[i] * (heard - st.time); ph -= Math.floor(ph); }
       else ph = (i / n + ts / 4000 * (1 + i * 0.25)) % 1;
-      if (prevDisp[i] != null && !held && ph < prevDisp[i] - 0.5 && !muted[i]) flash[i] = 1;
+      if (prevDisp[i] != null && !held && ph < prevDisp[i] - 0.5 && audible(i)) flash[i] = 1;
       prevDisp[i] = ph;
       const a = ph * TAU - Math.PI / 2, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
       g.beginPath(); g.arc(x, y, 6 + 6 * f + (held ? 4 : 0), 0, TAU);
-      g.fillStyle = muted[i] ? 'rgba(27,26,23,0.3)' : f > 0.02 ? `rgb(${Math.round(27 + 205 * f)},${Math.round(26 + 41 * f)},${Math.round(23 + 23 * f)})` : '#1b1a17';
+      g.fillStyle = !audible(i) ? 'rgba(27,26,23,0.3)' : f > 0.02 ? `rgb(${Math.round(27 + 205 * f)},${Math.round(26 + 41 * f)},${Math.round(23 + 23 * f)})` : '#1b1a17';
       g.fill();
+      if (mixOpen) { const el = document.getElementById('num' + i); if (el) el.classList.toggle('hit', f > 0.3); }
       flash[i] = f * 0.86;
     }
 
@@ -330,7 +412,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     const red = -db(gr);
     if (red > 0.1) { g.fillStyle = 'rgba(232,67,46,0.9)'; g.fillRect(x + w, y + 6, -Math.min(w, red * 10), 3); }
   }
-  bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b) => ({ ...b })); muted = bodies.map(() => false);
+  loadPreset();
   requestAnimationFrame(frame);
   registerOffline('../../sw.js');
 }
