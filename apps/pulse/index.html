@@ -77,7 +77,7 @@ a{color:var(--dim)}
 .row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.6em;align-items:center;gap:10px;min-height:44px}
 .row label{color:var(--dim);font-size:14px}
 .row output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
-.pair{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:6px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:6px}
 select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 8px}
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .hint{font-size:13px;color:var(--dim);margin:10px 0 0}
@@ -88,7 +88,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v0.7</small></div>
+  <div class="name">Pulse <small>entrained rhythm v0.8</small></div>
   <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
 </div>
 
@@ -100,11 +100,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 
 <section id="sheet" class="sheet" aria-label="Rhythm settings">
   <h2>Rhythm <button id="close" type="button">Done</button></h2>
-  <div class="pair">
-    <select id="preset" aria-label="Pattern"></select>
-    <select id="key" aria-label="Key"></select>
-    <select id="scale" aria-label="Scale"></select>
-  </div>
+  <div class="pair"><select id="preset" aria-label="Pattern"></select></div>
   <div id="sliders"></div>
   <p class="hint">Sync shifts the flashes earlier or later. If the flashes look early compared with the sound, move it right.</p>
   <p class="hint"><button id="realign" type="button">Snap all to the grid</button> &nbsp; <a href="../../index.html">All tools</a></p>

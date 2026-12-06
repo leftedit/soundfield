@@ -1,5 +1,4 @@
 import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
-import { NOTE_NAMES, SCALES, scaleNotes } from '../../packages/core-audio/scales.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 
 {
@@ -10,44 +9,48 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   // ---------- patterns ----------
   // r: speed as a ratio of the beat; off: slot offset in cycles; deg/oct: scale degree for tonal voices.
   // Bodies are listed in order of importance: the Circles setting keeps the first N.
+  // Four sounds only (kick, hi-hat, shaker, clap); circles share them at different speeds and offsets.
+  // gain is relative to each sound's natural level (1 = 0 dB on the fader).
+  const P = (voice, r, off, g, pan) => ({ voice, r, off, gain: g * BASE[voice], pan });
+  const BASE = { kick: 0.72, clap: 0.76, hat: 0.45, shaker: 0.45 };
   const PRESETS = {
     'Sparse': [
-      { voice: 'thump', r: 0.5, off: 0, gain: 0.9, pan: 0, freq: 46 },
-      { voice: 'bowl', r: 0.25, off: 0.125, gain: 0.32, pan: -0.25, deg: 0, oct: 3 },
-      { voice: 'drop', r: 0.75, off: 0.25, gain: 0.22, pan: 0.35, deg: 2, oct: 5 },
-      { voice: 'brush', r: 1, off: 0.5, gain: 0.16, pan: -0.4 },
-      { voice: 'bell', r: 1 / 3, off: 0.5, gain: 0.2, pan: 0.5, deg: 4, oct: 4 },
-      { voice: 'tom', r: 0.375, off: 0, gain: 0.38, pan: -0.15, deg: 0, oct: 2 },
-      { voice: 'bowl', r: 0.2, off: 0.6, gain: 0.26, pan: 0.2, deg: 1, oct: 3 },
-      { voice: 'wood', r: 1.5, off: 0, gain: 0.16, pan: -0.55, freq: 700 },
+      P('kick', 0.5, 0, 1, 0),
+      P('hat', 1, 0.5, 0.5, -0.3),
+      P('clap', 0.25, 0.5, 0.6, 0.15),
+      P('shaker', 2, 0.25, 0.35, 0.4),
+      P('kick', 0.375, 0.5, 0.5, 0),
+      P('hat', 0.75, 0, 0.35, 0.55),
+      P('shaker', 1 / 3, 0.5, 0.45, -0.5),
+      P('clap', 0.2, 0.75, 0.4, -0.2),
     ],
     'Polyrhythm': [
-      { voice: 'kick', r: 1, off: 0, gain: 1.0, pan: 0, freq: 52 },
-      { voice: 'clap', r: 0.5, off: 0.5, gain: 0.55, pan: 0.1 },
-      { voice: 'hat', r: 2, off: 0, gain: 0.32, pan: -0.35 },
-      { voice: 'bell', r: 1.5, off: 0.25, gain: 0.3, pan: 0.3, deg: 2, oct: 4 },
-      { voice: 'tom', r: 0.75, off: 0, gain: 0.7, pan: -0.2, deg: 0, oct: 2 },
-      { voice: 'shaker', r: 4, off: 0, gain: 0.2, pan: 0.4 },
-      { voice: 'wood', r: 1.25, off: 0, gain: 0.4, pan: -0.5, freq: 880 },
-      { voice: 'bell', r: 2 / 3, off: 0.5, gain: 0.26, pan: 0.55, deg: 4, oct: 4 },
+      P('kick', 1, 0, 1, 0),
+      P('clap', 0.5, 0.5, 0.7, 0.1),
+      P('hat', 2, 0, 0.6, -0.35),
+      P('shaker', 3, 0, 0.45, 0.4),
+      P('hat', 1.5, 0.25, 0.45, 0.5),
+      P('kick', 0.75, 0, 0.6, 0),
+      P('shaker', 4, 0, 0.3, -0.5),
+      P('clap', 1 / 3, 0.5, 0.45, -0.25),
     ],
     'Steady': [
-      { voice: 'kick', r: 1, off: 0, gain: 1.0, pan: 0, freq: 52 },
-      { voice: 'clap', r: 0.5, off: 0.5, gain: 0.55, pan: 0.1 },
-      { voice: 'hat', r: 2, off: 0.5, gain: 0.32, pan: -0.35 },
-      { voice: 'bell', r: 1, off: 0.75, gain: 0.28, pan: 0.3, deg: 3, oct: 4 },
-      { voice: 'shaker', r: 4, off: 0, gain: 0.18, pan: 0.4 },
-      { voice: 'tom', r: 0.5, off: 0.75, gain: 0.6, pan: -0.2, deg: 0, oct: 2 },
-      { voice: 'wood', r: 2, off: 0.25, gain: 0.32, pan: -0.5, freq: 880 },
-      { voice: 'bell', r: 0.25, off: 0.375, gain: 0.26, pan: 0.55, deg: 1, oct: 4 },
+      P('kick', 1, 0, 1, 0),
+      P('clap', 0.5, 0.5, 0.7, 0.1),
+      P('hat', 2, 0.5, 0.6, -0.35),
+      P('shaker', 4, 0, 0.35, 0.4),
+      P('hat', 1, 0.5, 0.45, 0.45),
+      P('kick', 0.5, 0.75, 0.55, 0),
+      P('clap', 0.25, 0.875, 0.4, -0.3),
+      P('shaker', 2, 0.25, 0.35, -0.5),
     ],
     'Phasing': [
-      { voice: 'wood', r: 3, off: 0, gain: 0.4, pan: -0.5, freq: 1100 },
-      { voice: 'wood', r: 3, off: 0, gain: 0.4, pan: 0.5, freq: 1320 },
-      { voice: 'bell', r: 1.5, off: 0, gain: 0.3, pan: -0.25, deg: 0, oct: 4 },
-      { voice: 'bell', r: 1.5, off: 0, gain: 0.3, pan: 0.25, deg: 2, oct: 4 },
-      { voice: 'tom', r: 0.75, off: 0, gain: 0.55, pan: 0, deg: 0, oct: 2 },
-      { voice: 'shaker', r: 3, off: 0, gain: 0.16, pan: 0.2 },
+      P('hat', 3, 0, 0.6, -0.5),
+      P('hat', 3, 0, 0.6, 0.5),
+      P('kick', 0.75, 0, 0.9, 0),
+      P('shaker', 1.5, 0, 0.45, -0.25),
+      P('shaker', 1.5, 0, 0.45, 0.25),
+      P('clap', 0.375, 0.5, 0.5, 0),
     ],
   };
 
@@ -59,10 +62,12 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     { id: 'space', label: 'Space', min: 0, max: 1, def: 0.5, fmt: (v) => Math.round(v * 100) },
     { id: 'sync', label: 'Sync', min: -80, max: 80, def: 0, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + 'ms' },
   ];
-  const DEF = { preset: 'Sparse', key: 2, scale: 'Pentatonic minor', pull: 0.7, drift: 0.15 };
+  const DEF = { preset: 'Sparse', pull: 0.7, drift: 0.15 };
   for (const s of SLIDERS) DEF[s.id] = s.def;
   let S = { ...DEF };
   try { Object.assign(S, JSON.parse(localStorage.getItem('pulse.v1') || '{}')); } catch {}
+  if (S.mixV !== 2) { S.mix = {}; S.mixV = 2; } // patterns were rebuilt: old mixes no longer fit
+  delete S.key; delete S.scale;
   if (!PRESETS[S.preset]) S.preset = DEF.preset;
   const save = () => { try { localStorage.setItem('pulse.v1', JSON.stringify(S)); } catch {} };
 
@@ -74,12 +79,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); if (s.id === 'count') loadPreset(); else { apply(); if (s.id === 'volume') syncMixer(); } save(); });
   }
   $('#preset').innerHTML = Object.keys(PRESETS).map((n) => `<option>${n}</option>`).join('');
-  $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
-  $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
-  $('#preset').value = S.preset; $('#key').value = S.key; $('#scale').value = S.scale;
+  $('#preset').value = S.preset;
   $('#preset').addEventListener('change', (e) => { S.preset = e.target.value; loadPreset(); save(); });
-  $('#key').addEventListener('change', (e) => { S.key = +e.target.value; retune(); save(); });
-  $('#scale').addEventListener('change', (e) => { S.scale = e.target.value; retune(); save(); });
   $('#tune').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); haptic(10); });
@@ -96,34 +97,17 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   // (phone speakers barely reproduce bass). 0 dB on a fader = this level.
   // (a fixed frequency, or a scale degree in an octave so it follows the key).
   const VOICES = {
-    thump: { label: 'Thump', base: 0.64, freq: 46 },
-    bowl: { label: 'Singing bowl', base: 0.4, oct: 3 },
-    drop: { label: 'Water drop', base: 0.26, oct: 5 },
-    brush: { label: 'Brush', base: 0.74 },
-    tine: { label: 'Kalimba tine', base: 0.14, oct: 4 },
-    breath: { label: 'Breath', base: 0.99 },
-    rim: { label: 'Soft rim', base: 0.72, freq: 1500 },
-    drone: { label: 'Low drone', base: 0.62, oct: 2 },
-    bell: { label: 'Bell', base: 0.21, oct: 4 },
-    tom: { label: 'Tom', base: 0.27, oct: 2 },
-    wood: { label: 'Woodblock', base: 0.35, freq: 800 },
-    kick: { label: 'Kick', base: 0.72, freq: 52 },
-    clap: { label: 'Clap', base: 0.76 },
-    hat: { label: 'Hi-hat', base: 0.45 },
-    shaker: { label: 'Shaker', base: 0.45 },
+    kick: { label: 'Kick', base: BASE.kick, freq: 52 },
+    hat: { label: 'Hi-hat', base: BASE.hat },
+    shaker: { label: 'Shaker', base: BASE.shaker },
+    clap: { label: 'Clap', base: BASE.clap },
   };
-  const GROUPS = [['Soft', ['thump', 'bowl', 'drop', 'brush', 'tine', 'breath', 'rim', 'drone']], ['Pitched', ['bell', 'tom', 'wood']], ['Bright', ['kick', 'clap', 'hat', 'shaker']]];
   const MIN_DB = -40; // fader bottom = silent
   const dbToGain = (db) => (db <= MIN_DB ? 0 : Math.pow(10, db / 20));
   const bodyGain = (b) => (VOICES[b.voice]?.base ?? 0.5) * dbToGain(b.db);
   const audible = (i) => !muted[i] && (!solo.some(Boolean) || !!solo[i]);
 
-  function freqOf(b) {
-    const v = VOICES[b.voice] || {};
-    if (b.freq) return b.freq;
-    if (v.freq) return v.freq;
-    return scaleNotes(S.key, b.oct ?? v.oct ?? 3, S.scale, 12)[(b.deg ?? 0) % 12].freq;
-  }
+  const freqOf = (b) => b.freq || VOICES[b.voice]?.freq || 100;
   function bodyList() { return bodies.map((b, i) => ({ ...b, gain: bodyGain(b), freq: freqOf(b), muted: !audible(i) })); }
 
   // Mixer changes are remembered per pattern: S.mix[pattern][circle] = { voice, db, muted, solo }.
@@ -132,10 +116,10 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   function loadPreset() {
     const mix = mixFor(S.preset);
     bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b, i) => {
-      const x = { ...b, deg: b.deg ?? (i * 2) % 5 };
+      const x = { ...b };
       x.db = Math.min(12, +(20 * Math.log10(b.gain / (VOICES[b.voice]?.base ?? b.gain))).toFixed(1));
       const o = mix[i];
-      if (o?.voice && o.voice !== b.voice) { x.voice = o.voice; delete x.freq; delete x.oct; }
+      if (o?.voice && VOICES[o.voice] && o.voice !== b.voice) x.voice = o.voice;
       if (o?.db != null) x.db = o.db;
       if (o?.r != null) x.r = o.r;
       if (o?.pan != null) x.pan = o.pan;
@@ -148,7 +132,6 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     renderMixer();
   }
   function sendMutes() { bodies.forEach((_, i) => node?.port.postMessage({ type: 'mute', i, muted: !audible(i) })); }
-  function retune() { bodies.forEach((b, i) => { if (!b.freq && !VOICES[b.voice]?.freq) node?.port.postMessage({ type: 'freq', i, freq: freqOf(b) }); }); }
 
   // ---------- mixer ----------
   // Speed = strikes per beat.
@@ -157,8 +140,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   const nearestSpeed = (r) => SPEEDS.reduce((a, b) => (Math.abs(b[0] - r) < Math.abs(a[0] - r) ? b : a));
   const fmtPan = (p) => (Math.abs(p) < 0.03 ? 'C' : (p < 0 ? 'L ' : 'R ') + Math.round(Math.abs(p) * 100));
   const fmtDb = (db) => (db <= MIN_DB ? '−∞' : (db > 0 ? '+' : '') + db.toFixed(1));
-  const SHORT = { thump: 'Thump', bowl: 'Bowl', drop: 'Drop', brush: 'Brush', tine: 'Tine', breath: 'Breath', rim: 'Rim', drone: 'Drone',
-    bell: 'Bell', tom: 'Tom', wood: 'Wood', kick: 'Kick', clap: 'Clap', hat: 'Hat', shaker: 'Shaker' };
+  const SHORT = { kick: 'Kick', hat: 'Hi-hat', shaker: 'Shaker', clap: 'Clap' };
 
   // Console-style fader law: the top three quarters cover −20…+12 dB (where you mix),
   // the bottom quarter −40…−20 dB, and the very bottom is off.
@@ -198,7 +180,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       <div class="meter" aria-hidden="true"><i id="mt-${id}"></i></div></div>`;
   }
   function renderMixer() {
-    const opts = GROUPS.map(([g, list]) => `<optgroup label="${g}">${list.map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('')}</optgroup>`).join('');
+    const opts = Object.keys(VOICES).map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('');
     const speedOpts = SPEEDS.map(([, l], k) => `<option value="${k}">×${l}</option>`).join('');
     $('#channels').innerHTML = bodies.map((b, i) => `
       <div class="strip" id="ch${i}">
@@ -220,7 +202,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       $('#v' + i).value = b.voice;
       $('#r' + i).value = String(SPEEDS.indexOf(nearestSpeed(b.r)));
       $('#v' + i).addEventListener('change', (e) => {
-        b.voice = e.target.value; delete b.freq; delete b.oct;
+        b.voice = e.target.value; delete b.freq;
         node?.port.postMessage({ type: 'voice', i, voice: b.voice, freq: freqOf(b), gain: bodyGain(b) });
         remember(i, 'voice', b.voice); syncMixer();
       });
