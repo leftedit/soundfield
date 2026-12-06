@@ -1,0 +1,169 @@
+// FX pad: a touch-pad effects unit. One program at a time; the finger's X and Y (0..1)
+// drive two of its settings. The effect engages while touched (or held) and fades out
+// on release; echoes and loops are allowed to ring on naturally.
+//
+// Programs:
+//   lpf     low-pass sweep        X cutoff           Y resonance
+//   hpf     high-pass sweep       X cutoff           Y resonance
+//   delay   ping-pong echo        X time             Y feedback
+//   loop    freeze and stutter    X loop length      Y speed (pitch)
+//   pitch   pitch shifter         X shift ±12 st     Y feedback (cascades)
+//   flanger jet flanger           X sweep rate       Y depth and feedback
+//   crush   decimator             X sample rate      Y bit depth
+//   ring    ring modulator        X carrier pitch    Y mix
+
+const TAU = Math.PI * 2;
+const MAXD = 2.5; // seconds of delay / loop memory
+
+class FxPad extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    const sr = sampleRate, n = Math.ceil(MAXD * sr);
+    this.bufL = new Float32Array(n); this.bufR = new Float32Array(n); this.size = n; this.w = 0;
+    this.hL = new Float32Array(n); this.hR = new Float32Array(n); // always-on recent history, for Loop
+    this.prog = 'lpf'; this.tx = 0.5; this.ty = 0.5; this.x = 0.5; this.y = 0.5;
+    this.touch = false; this.hold = false; this.eng = 0;
+    this.sm = 1 - Math.exp(-1 / (0.02 * sr));  // X/Y smoothing (~20 ms)
+    this.em = 1 - Math.exp(-1 / (0.012 * sr)); // engage fade (~12 ms)
+    this.f = [{ ic1: 0, ic2: 0 }, { ic1: 0, ic2: 0 }];
+    this.dt = 0.3 * sr; this.dlp = [0, 0];
+    this.frozen = false; this.cap = 0; this.lph = 0;
+    this.pph = 0;
+    this.lfo = 0;
+    this.sh = [0, 0]; this.shc = 0;
+    this.rph = 0;
+    this.blocks = 0;
+    this.port.onmessage = (e) => this.onMsg(e.data);
+  }
+
+  onMsg(m) {
+    if (m.prog && m.prog !== this.prog) { this.prog = m.prog; this.reset(); }
+    if (m.x != null) this.tx = m.x;
+    if (m.y != null) this.ty = m.y;
+    if (m.touch != null) {
+      if (m.touch && !this.touch) { this.x = this.tx; this.y = this.ty; } // jump to a new touch point
+      this.touch = !!m.touch;
+    }
+    if (m.hold != null) this.hold = !!m.hold;
+  }
+  reset() {
+    this.bufL.fill(0); this.bufR.fill(0);
+    this.f.forEach((s) => { s.ic1 = 0; s.ic2 = 0; });
+    this.dlp = [0, 0]; this.frozen = false; this.eng = 0; this.pph = 0; this.lph = 0;
+  }
+
+  process(inputs, outputs) {
+    const inp = inputs[0], out = outputs[0];
+    const oL = out[0], oR = out[1] || out[0];
+    const iL = inp && inp[0], iR = (inp && (inp[1] || inp[0]));
+    const n = oL.length, sr = sampleRate;
+    if (!iL) { oL.fill(0); if (oR !== oL) oR.fill(0); return true; }
+
+    const on = this.touch || this.hold;
+    const prog = this.prog, size = this.size;
+    // Loop: freeze the memory on engage so the captured moment can be stuttered.
+    if (prog === 'loop') {
+      if (on && !this.frozen) { this.frozen = true; this.cap = this.w; this.lph = 0; }
+      else if (!on && this.eng < 0.001) this.frozen = false;
+    }
+    let fc = 0, fk = 0, fa1 = 0, fa2 = 0, fa3 = 0;
+    for (let j = 0; j < n; j++) {
+      this.x += (this.tx - this.x) * this.sm;
+      this.y += (this.ty - this.y) * this.sm;
+      this.eng += ((on ? 1 : 0) - this.eng) * this.em;
+      const x = this.x, y = this.y, e = this.eng;
+      const dl = iL[j], dr = iR[j];
+      let wl = dl, wr = dr, insert = true; // insert effects replace the dry sound; others add to it
+
+      if (prog === 'lpf' || prog === 'hpf') {
+        if ((j & 15) === 0) {
+          fc = prog === 'lpf' ? 60 * Math.pow(2, x * 8.3) : 30 * Math.pow(2, x * 9);
+          const g = Math.tan(Math.PI * Math.min(fc, sr * 0.45) / sr); fk = 1 / (0.6 + y * y * 14);
+          fa1 = 1 / (1 + g * (g + fk)); fa2 = g * fa1; fa3 = g * fa2;
+        }
+        for (let c = 0; c < 2; c++) {
+          const s = this.f[c], xin = c ? dr : dl;
+          const v3 = xin - s.ic2, v1 = fa1 * s.ic1 + fa2 * v3, v2 = s.ic2 + fa2 * s.ic1 + fa3 * v3;
+          s.ic1 = 2 * v1 - s.ic1; s.ic2 = 2 * v2 - s.ic2;
+          const o = prog === 'lpf' ? v2 : xin - fk * v1 - v2;
+          if (c) wr = o; else wl = o;
+        }
+      } else if (prog === 'delay') {
+        insert = false;
+        const target = 0.03 * Math.pow(2, x * 5.3) * sr; // 30 ms … 1.2 s
+        this.dt += (target - this.dt) * 0.0004; // slow glide: moving the finger bends the echoes like tape
+        const fb = y * 0.93;
+        const rl = this.read(this.bufL, this.dt), rr = this.read(this.bufR, this.dt);
+        this.dlp[0] += (rl - this.dlp[0]) * 0.35; this.dlp[1] += (rr - this.dlp[1]) * 0.35; // darken each repeat
+        // ping-pong: each side feeds the other
+        this.bufL[this.w] = Math.tanh(dl * e + this.dlp[1] * fb);
+        this.bufR[this.w] = Math.tanh(dr * e * 0.5 + this.dlp[0] * fb);
+        wl = rl; wr = rr;
+      } else if (prog === 'loop') {
+        const len = Math.max(64, 0.025 * Math.pow(2, x * 5.3) * sr); // 25 ms … 1 s
+        const rate = Math.pow(2, (y - 0.5) * 2); // ½× … 2×
+        this.lph += rate; if (this.lph >= len) this.lph -= len;
+        // two readers half a loop apart, each with a smooth window, so the loop never clicks
+        wl = 0; wr = 0;
+        for (let k = 0; k < 2; k++) {
+          let p = this.lph + k * len * 0.5; if (p >= len) p -= len;
+          const wdw = Math.sin(Math.PI * p / len);
+          const back = len - p;
+          wl += this.read(this.hL, back, this.cap) * wdw * wdw;
+          wr += this.read(this.hR, back, this.cap) * wdw * wdw;
+        }
+      } else if (prog === 'pitch') {
+        const ratio = Math.pow(2, (Math.round(x * 24) - 12) / 12); // snaps to semitones
+        const win = 0.07 * sr;
+        this.pph += 1 - ratio; if (this.pph >= win) this.pph -= win; if (this.pph < 0) this.pph += win;
+        wl = 0; wr = 0;
+        for (let k = 0; k < 2; k++) {
+          let p = this.pph + k * win * 0.5; if (p >= win) p -= win;
+          const wdw = Math.sin(Math.PI * p / win);
+          wl += this.read(this.bufL, p + 8) * wdw * wdw;
+          wr += this.read(this.bufR, p + 8) * wdw * wdw;
+        }
+        const fb = y * 0.75;
+        this.bufL[this.w] = dl + wl * fb; this.bufR[this.w] = dr + wr * fb;
+      } else if (prog === 'flanger') {
+        insert = false;
+        this.lfo += (0.05 * Math.pow(2, x * 7.3)) / sr; if (this.lfo > 1) this.lfo -= 1; // 0.05 … 8 Hz
+        const depth = 0.2 + y * 0.8, fb = y * 0.7;
+        const dL = (0.0006 + 0.006 * depth * (0.5 + 0.5 * Math.sin(TAU * this.lfo))) * sr;
+        const dR = (0.0006 + 0.006 * depth * (0.5 + 0.5 * Math.sin(TAU * this.lfo + 1.6))) * sr;
+        const rl = this.read(this.bufL, dL), rr = this.read(this.bufR, dR);
+        this.bufL[this.w] = dl + rl * fb; this.bufR[this.w] = dr + rr * fb;
+        const norm = 0.7 * (1 - fb * 0.6);
+        wl = rl * norm - dl * 0.3 * e; wr = rr * norm - dr * 0.3 * e;
+      } else if (prog === 'crush') {
+        const rate = 300 * Math.pow(2, x * 6.2) / sr; // 300 Hz … ~22 kHz sample-and-hold
+        this.shc += rate; if (this.shc >= 1) { this.shc -= 1; this.sh[0] = dl; this.sh[1] = dr; }
+        const q = Math.pow(2, 3 + y * 9); // 4 … 12 bits
+        wl = Math.round(this.sh[0] * q) / q; wr = Math.round(this.sh[1] * q) / q;
+      } else if (prog === 'ring') {
+        this.rph += (30 * Math.pow(2, x * 6.5)) / sr; if (this.rph > 1) this.rph -= 1; // 30 Hz … 2.7 kHz
+        const c = Math.sin(TAU * this.rph), mix = 0.3 + 0.7 * y;
+        wl = dl * (1 - mix) + dl * c * mix * 1.4; wr = dr * (1 - mix) + dr * c * mix * 1.4;
+      }
+
+      if (!this.frozen) { this.hL[this.w] = dl; this.hR[this.w] = dr; }
+      this.w = this.w + 1 >= size ? 0 : this.w + 1;
+
+      if (insert) { oL[j] = dl + (wl - dl) * e; oR[j] = dr + (wr - dr) * e; }
+      else if (prog === 'flanger') { oL[j] = dl + wl * e; oR[j] = dr + wr * e; }
+      else { oL[j] = dl + wl; oR[j] = dr + wr; } // echoes keep ringing after release
+    }
+    if (++this.blocks % 4 === 0) this.port.postMessage({ eng: this.eng });
+    return true;
+  }
+
+  // Linear-interpolated read `back` samples behind the write head (or behind `from`).
+  read(b, back, from = this.w) {
+    let p = from - back; while (p < 0) p += this.size;
+    if (p >= this.size) p -= this.size; // rounding can land exactly on the end
+    const i = p | 0, t = p - i, i2 = i + 1 >= this.size ? 0 : i + 1;
+    return b[i] + (b[i2] - b[i]) * t;
+  }
+}
+
+registerProcessor('fxpad', FxPad);

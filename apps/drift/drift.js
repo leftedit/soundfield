@@ -18,7 +18,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
     { id: 'tiltAmt', label: 'Tilt amount', min: 0, max: 1, def: 0.5 },
   ];
-  const DEF = { key: 2, scale: 'Pentatonic major', oct: 2, tilt: true };
+  const DEF = { key: 2, scale: 'Pentatonic major', oct: 2, tilt: true, fxProg: 'lpf' };
   for (const s of SLIDERS) DEF[s.id] = s.def;
   let S = { ...DEF };
   try { Object.assign(S, JSON.parse(localStorage.getItem('drift.v0') || '{}')); } catch {}
@@ -60,6 +60,81 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#calm').addEventListener('click', () => node?.port.postMessage({ type: 'reset' }));
 
+  // ---------- FX pad ----------
+  // Effects in the style of a touch-pad effects unit: X and Y drive two settings of one effect.
+  const FX = [
+    ['lpf', 'Low-pass', 'Cutoff', 'Resonance'], ['hpf', 'High-pass', 'Cutoff', 'Resonance'],
+    ['delay', 'Delay', 'Time', 'Feedback'], ['loop', 'Loop', 'Length', 'Speed'],
+    ['pitch', 'Pitch', 'Shift (semitones)', 'Feedback'], ['flanger', 'Flanger', 'Rate', 'Depth'],
+    ['crush', 'Lo-fi', 'Sample rate', 'Bits'], ['ring', 'Ring mod', 'Pitch', 'Mix'],
+  ];
+  if (!FX.some((f) => f[0] === S.fxProg)) S.fxProg = 'lpf';
+  let fx = null, fxEng = 0, fxHold = false, padPtr = null, padXY = null;
+  const padTrail = [];
+  $('#progs').innerHTML = FX.map(([id, name]) => `<button type="button" data-p="${id}" aria-pressed="false">${name}</button>`).join('');
+  function setProg(id) {
+    S.fxProg = id; save();
+    const f = FX.find((q) => q[0] === id);
+    document.querySelectorAll('#progs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === id)));
+    $('#axX').textContent = `→ ${f[2]}`; $('#axY').textContent = `↑ ${f[3]}`;
+    fx?.port.postMessage({ prog: id });
+  }
+  $('#progs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { setProg(b.dataset.p); haptic(6); } });
+  setProg(S.fxProg);
+  function setFxOpen(on) {
+    $('#fx').classList.toggle('open', on);
+    $('#fxBtn').setAttribute('aria-pressed', String(on));
+    if (!on) { setHold(false); padUp(); }
+    if (on) sizePad();
+  }
+  $('#fxBtn').addEventListener('click', () => setFxOpen(!$('#fx').classList.contains('open')));
+  function setHold(on) {
+    fxHold = on; $('#hold').setAttribute('aria-pressed', String(on));
+    fx?.port.postMessage({ hold: on });
+  }
+  $('#hold').addEventListener('click', () => { setHold(!fxHold); haptic(8); });
+  $('#hold').addEventListener('pointerdown', (e) => e.stopPropagation());
+  const pad = $('#pad'), pcv = $('#padCv'), pg = pcv.getContext('2d');
+  function sizePad() {
+    const r = pad.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
+    pcv.width = Math.round(r.width * d); pcv.height = Math.round(r.height * d); pg.setTransform(d, 0, 0, d, 0, 0);
+  }
+  addEventListener('resize', sizePad);
+  function padPoint(e) {
+    const r = pad.getBoundingClientRect();
+    const x = clamp((e.clientX - r.left) / r.width, 0, 1), y = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
+    padXY = { x, y }; padTrail.push({ x, y, t: performance.now() });
+    fx?.port.postMessage({ x, y });
+  }
+  pad.addEventListener('pointerdown', (e) => {
+    if (padPtr != null || e.target.id === 'hold') return;
+    padPtr = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch {}
+    padPoint(e); fx?.port.postMessage({ touch: true }); pad.classList.add('live'); haptic(6);
+  });
+  pad.addEventListener('pointermove', (e) => { if (e.pointerId === padPtr) padPoint(e); });
+  function padUp(e) {
+    if (e && e.pointerId !== padPtr) return;
+    padPtr = null; pad.classList.remove('live'); fx?.port.postMessage({ touch: false });
+  }
+  pad.addEventListener('pointerup', padUp); pad.addEventListener('pointercancel', padUp);
+  function drawPad() {
+    if (!$('#fx').classList.contains('open')) return;
+    const w = pcv.width / Math.min(2, devicePixelRatio || 1), h = pcv.height / Math.min(2, devicePixelRatio || 1), now = performance.now();
+    pg.clearRect(0, 0, w, h);
+    while (padTrail.length && now - padTrail[0].t > 600) padTrail.shift();
+    for (const q of padTrail) {
+      const a = 1 - (now - q.t) / 600;
+      pg.fillStyle = `rgba(255,138,107,${0.35 * a})`; pg.beginPath(); pg.arc(q.x * w, (1 - q.y) * h, 4 + 10 * a, 0, TAU); pg.fill();
+    }
+    if (padXY) {
+      const px = padXY.x * w, py = (1 - padXY.y) * h, live = padPtr != null || fxHold;
+      const a = live ? 0.9 : 0.3 + 0.6 * fxEng;
+      pg.strokeStyle = `rgba(255,138,107,${a * 0.5})`; pg.lineWidth = 1;
+      pg.beginPath(); pg.moveTo(px, 0); pg.lineTo(px, h); pg.moveTo(0, py); pg.lineTo(w, py); pg.stroke();
+      pg.fillStyle = `rgba(255,138,107,${a})`; pg.beginPath(); pg.arc(px, py, 10 + 14 * fxEng, 0, TAU); pg.fill();
+    }
+  }
+
   // ---------- audio ----------
   let ctx = null, node = null, lp = null, dry = null, wet = null, master = null;
   let shape = new Float32Array(N), amps = new Float32Array(MAXV), energy = 0;
@@ -89,8 +164,13 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);
       master = await createMaster(ctx, { ceilingDb: -1 });
+      await addWorklet(ctx, new URL('../../packages/core-audio/fxpad.worklet.js', import.meta.url).href);
+      fx = new AudioWorkletNode(ctx, 'fxpad', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      fx.port.onmessage = (e) => { fxEng = e.data.eng; };
+      fx.port.postMessage({ prog: S.fxProg, hold: false });
+      const sum = new GainNode(ctx);
       node.connect(lp); lp.connect(dry); lp.connect(conv); conv.connect(wet);
-      dry.connect(master.input); wet.connect(master.input);
+      dry.connect(sum); wet.connect(sum); sum.connect(fx); fx.connect(master.input);
       node.port.onmessage = (e) => { const m = e.data; if (m.type === 'state') { shape = m.x; amps = Float32Array.from(m.amps); energy = m.energy; } };
       apply();
       autoSuspend(ctx);
@@ -296,6 +376,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       g.fillText(notes[i].label, x, y + 30);
     }
     drawMeter();
+    drawPad();
     requestAnimationFrame(frame);
   }
   // Output meter under the top bar: level, the −1 dBFS ceiling, and limiter gain reduction.
