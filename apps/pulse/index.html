@@ -29,8 +29,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #mute.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 #mute:disabled,#stop:disabled{opacity:.4}
 #stop{min-width:72px;font-weight:600}
+#tune{width:44px;padding:0;display:grid;place-items:center}
 #stop.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-@media(max-width:420px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 11px}#mute{min-width:72px}#stop{min-width:62px}}
+@media(max-width:420px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 11px}.btns #tune{padding:0}#mute{min-width:72px}#stop{min-width:62px}}
 @media(max-width:370px){.name{display:none}}
 .sheet{position:fixed;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(27,26,23,.12)}
 .sheet.open{transform:none}
@@ -88,8 +89,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v0.8</small></div>
-  <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
+  <div class="name">Pulse <small>entrained rhythm v0.9</small></div>
+  <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
 </div>
 
 <section id="mix" class="sheet wide" aria-label="Mixer">
@@ -98,9 +99,9 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
   <p class="hint">Top to bottom: sound, speed (strikes per beat: ×1 every beat, ×½ every other beat), pan knob, mute and solo, fader. Drag knobs and faders up or down; double-tap to reset them. 0 dB is each sound's natural level. Each pattern keeps its own mix. <button id="mixReset" type="button">Reset this mix</button></p>
 </section>
 
-<section id="sheet" class="sheet" aria-label="Rhythm settings">
-  <h2>Rhythm <button id="close" type="button">Done</button></h2>
-  <div class="pair"><select id="preset" aria-label="Pattern"></select></div>
+<section id="sheet" class="sheet" aria-label="Settings">
+  <h2>Settings <button id="close" type="button">Done</button></h2>
+  <div class="row"><label for="preset">Pattern</label><select id="preset" style="grid-column:span 2"></select></div>
   <div id="sliders"></div>
   <p class="hint">Sync shifts the flashes earlier or later. If the flashes look early compared with the sound, move it right.</p>
   <p class="hint"><button id="realign" type="button">Snap all to the grid</button> &nbsp; <a href="../../index.html">All tools</a></p>
