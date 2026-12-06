@@ -1,4 +1,4 @@
-import { createContext, addWorklet, registerOffline } from '../../packages/core-audio/engine.js';
+import { createContext, addWorklet, registerOffline, savedAudioPrefs, saveAudioPrefs, supportsRenderSize } from '../../packages/core-audio/engine.js';
 import { contactSize } from '../../packages/gesture/gesture.js';
 
 {
@@ -81,13 +81,15 @@ import { contactSize } from '../../packages/gesture/gesture.js';
           sampleRate: ctx.sampleRate, baseLatencyMs: +ms(ctx.baseLatency || 0),
           outputLatencyMs: ctx.outputLatency != null ? +ms(ctx.outputLatency) : null,
           state: ctx.state, maxChannels: ctx.destination.maxChannelCount,
+          renderQuantum: ctx.renderQuantumSize || 128, settings: savedAudioPrefs() || 'default (interactive)',
         };
         a.reportedTotalMs = +(a.baseLatencyMs + (a.outputLatencyMs || 0)).toFixed(1);
         report.audio = a;
         table('#audT', [
           ['Sample rate', a.sampleRate + ' Hz'], ['Base latency', a.baseLatencyMs + ' ms'],
           ['Output latency', a.outputLatencyMs == null ? 'not reported' : a.outputLatencyMs + ' ms'],
-          ['Reported total', a.reportedTotalMs + ' ms'], ['Output channels', a.maxChannels], ['State', a.state],
+          ['Reported total', a.reportedTotalMs + ' ms'], ['Block size', a.renderQuantum + ' frames'],
+          ['Settings in use', typeof a.settings === 'string' ? a.settings : describe(a.settings)], ['Output channels', a.maxChannels], ['State', a.state],
         ]);
         updateReport();
       };
@@ -98,7 +100,7 @@ import { contactSize } from '../../packages/gesture/gesture.js';
 
   // ---------------- Touch ----------------
   const tp = $('#touchPad');
-  const T = { events: 0, types: new Set(), pressures: new Set(), sizes: new Set(), coalesced: [], delays: [], maxTouches: 0, active: new Set(), stamps: [] };
+  const T = { rawDelays: [], events: 0, types: new Set(), pressures: new Set(), sizes: new Set(), coalesced: [], delays: [], maxTouches: 0, active: new Set(), stamps: [] };
   tp.addEventListener('pointerdown', (e) => { e.preventDefault(); try { tp.setPointerCapture(e.pointerId); } catch {} T.active.add(e.pointerId); T.maxTouches = Math.max(T.maxTouches, T.active.size); sample(e); });
   tp.addEventListener('pointermove', (e) => {
     if (!T.active.has(e.pointerId)) return;
@@ -108,6 +110,7 @@ import { contactSize } from '../../packages/gesture/gesture.js';
     T.delays.push(performance.now() - e.timeStamp);
     if (T.events % 20 === 0) showTouch();
   });
+  if ('onpointerrawupdate' in window) tp.addEventListener('pointerrawupdate', (e) => { if (T.active.has(e.pointerId)) T.rawDelays.push(performance.now() - e.timeStamp); });
   const end = (e) => { T.active.delete(e.pointerId); showTouch(); };
   tp.addEventListener('pointerup', end); tp.addEventListener('pointercancel', end);
   function sample(e) {
@@ -124,6 +127,7 @@ import { contactSize } from '../../packages/gesture/gesture.js';
       pointerTypes: [...T.types].join(', '), samples: T.events, maxSimultaneous: T.maxTouches,
       sampleRateHz: rate, coalescedPerEvent: T.coalesced.length ? +(T.coalesced.reduce((a, b) => a + b, 0) / T.coalesced.length).toFixed(2) : null,
       handlerDelayMs: T.delays.length ? +median(T.delays).toFixed(1) : null,
+      rawUpdateDelayMs: T.rawDelays.length ? +median(T.rawDelays).toFixed(1) : null,
       distinctPressures: T.pressures.size, pressureUsable: T.pressures.size > 6,
       distinctContactSizes: sizes.length, contactSizeRangePx: sizes.length ? `${Math.min(...sizes)}–${Math.max(...sizes)}` : null, contactSizeUsable: sizes.length > 6,
     };
@@ -131,7 +135,8 @@ import { contactSize } from '../../packages/gesture/gesture.js';
     table('#touchT', [
       ['Pointer types', t.pointerTypes], ['Samples', t.samples], ['Most fingers at once', t.maxSimultaneous],
       ['Touch sample rate', t.sampleRateHz ? t.sampleRateHz + ' Hz' : '–'], ['Coalesced per event', t.coalescedPerEvent ?? '–'],
-      ['Event to handler', t.handlerDelayMs != null ? t.handlerDelayMs + ' ms' : '–'],
+      ['Move event delay', t.handlerDelayMs != null ? t.handlerDelayMs + ' ms' : '–'],
+      ['Raw move event delay', t.rawUpdateDelayMs != null ? t.rawUpdateDelayMs + ' ms (used by the instruments)' : 'not supported'],
       ['Pressure', t.pressureUsable ? `usable (${t.distinctPressures} levels)` : `not usable (${t.distinctPressures} levels)`],
       ['Contact size', t.contactSizeUsable ? `usable, ${t.contactSizeRangePx} px` : (sizes.length ? `barely (${sizes.length} values)` : 'not reported')],
     ]);
@@ -139,12 +144,13 @@ import { contactSize } from '../../packages/gesture/gesture.js';
   }
 
   // ---------------- Microphone helpers ----------------
-  let rec = null, snapId = 0;
+  let rec = null, snapId = 0, micStream = null;
   const pending = new Map();
   async function enableMic() {
     await ensureAudio();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     await addWorklet(ctx, new URL('./recorder.worklet.js', import.meta.url).href);
+    micStream = stream;
     const src = new MediaStreamAudioSourceNode(ctx, { mediaStream: stream });
     rec = new AudioWorkletNode(ctx, 'recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     const mute = new GainNode(ctx, { gain: 0 });
@@ -154,10 +160,11 @@ import { contactSize } from '../../packages/gesture/gesture.js';
     updateReport();
   }
   const snapshot = (seconds) => new Promise((res) => { const id = ++snapId; pending.set(id, res); rec.port.postMessage({ type: 'snap', id, seconds }); });
-  function beep(at = 0) {
-    const t = Math.max(at, ctx.currentTime);
-    const o = new OscillatorNode(ctx, { frequency: BEEP_HZ }), gn = new GainNode(ctx, { gain: 0 });
-    o.connect(gn).connect(ctx.destination);
+  function beep(at = 0, c = null) {
+    const ac = c || ctx;
+    const t = Math.max(at, ac.currentTime);
+    const o = new OscillatorNode(ac, { frequency: BEEP_HZ }), gn = new GainNode(ac, { gain: 0 });
+    o.connect(gn).connect(ac.destination);
     gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.9, t + 0.002);
     gn.gain.setValueAtTime(0.9, t + 0.04); gn.gain.linearRampToValueAtTime(0, t + 0.045);
     o.start(t); o.stop(t + 0.06);
@@ -202,12 +209,13 @@ import { contactSize } from '../../packages/gesture/gesture.js';
   }
 
   // ---------------- Touch to sound ----------------
-  const taps = [];
+  const taps = [], tapDelays = [];
   let tapBusy = false;
   $('#micBtn').addEventListener('click', async () => {
     try {
       await enableMic();
-      $('#micBtn').disabled = true; $('#loopBtn').disabled = false;
+      $('#micBtn').disabled = true; $('#loopBtn').disabled = false; $('#cmpBtn').disabled = false;
+      $('#cmpPad').textContent = 'Press Start comparison';
       $('#tapPad').textContent = 'Tap firmly here with a fingernail';
     } catch (e) {
       $('#tapPad').textContent = 'Microphone unavailable: ' + e.message;
@@ -229,16 +237,125 @@ import { contactSize } from '../../packages/gesture/gesture.js';
     if (ib < 0 || it < 0) {
       $('#tapList').textContent = (ib < 0 ? 'Beep not heard: turn the volume up. ' : 'Tap not heard: tap harder with a nail, nearer the microphone. ') + listText();
     } else {
-      taps.push((ib - it) / sr * 1000);
+      taps.push((ib - it) / sr * 1000); tapDelays.push(handlerDelay);
       const m = median(taps);
       $('#tapFig').innerHTML = `${Math.round(m)}<small>ms</small>`;
       $('#tapList').textContent = listText();
-      report.touchToSound = { medianMs: +m.toFixed(1), minMs: +Math.min(...taps).toFixed(1), maxMs: +Math.max(...taps).toFixed(1), taps: taps.map((t) => +t.toFixed(1)), lastHandlerDelayMs: +handlerDelay.toFixed(1) };
+      report.touchToSound = { medianMs: +m.toFixed(1), minMs: +Math.min(...taps).toFixed(1), maxMs: +Math.max(...taps).toFixed(1), taps: taps.map((t) => +t.toFixed(1)), downEventDelayMs: +median(tapDelays).toFixed(1) };
       updateReport();
     }
     tapBusy = false;
   });
   const listText = () => taps.length ? `${taps.length} taps: ` + taps.map((t) => Math.round(t)).join(' ') + ' ms' : '';
+
+  // ---------------- Compare audio settings ----------------
+  const describe = (o) => [o.latencyHint === undefined ? '' : (typeof o.latencyHint === 'number' ? `buffer hint ${o.latencyHint * 1000} ms` : o.latencyHint), o.renderSizeHint ? `${o.renderSizeHint}-frame blocks` : ''].filter(Boolean).join(', ');
+  const TAPS_PER = 6;
+  let cmp = null; // { configs, i, rig, taps, results, busy }
+  async function makeRig(opts) {
+    const c = await createContext({ ...opts, ignoreSaved: true });
+    await addWorklet(c, new URL('./recorder.worklet.js', import.meta.url).href);
+    const src = new MediaStreamAudioSourceNode(c, { mediaStream: micStream });
+    const r = new AudioWorkletNode(c, 'recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    src.connect(r).connect(new GainNode(c, { gain: 0 })).connect(c.destination);
+    const waits = new Map(); let id = 0;
+    r.port.onmessage = (e) => { const f = waits.get(e.data.id); if (f) { waits.delete(e.data.id); f(e.data); } };
+    const snap = (seconds) => new Promise((res) => { const k = ++id; waits.set(k, res); r.port.postMessage({ type: 'snap', id: k, seconds }); });
+    await new Promise((res) => setTimeout(res, 400)); // let latency figures settle
+    return { ctx: c, snap };
+  }
+  function cmpRows() {
+    const rows = cmp.results.map((r) => [r.name, `${r.reportedMs} ms · ${r.medianMs == null ? '–' : Math.round(r.medianMs) + ' ms'}${r.best ? '  ← fastest' : ''}`]);
+    $('#cmpT').innerHTML = rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+  }
+  async function nextConfig() {
+    if (cmp.rig) { try { await cmp.rig.ctx.close(); } catch {} cmp.rig = null; }
+    if (cmp.i >= cmp.configs.length) return finishCmp();
+    const cf = cmp.configs[cmp.i];
+    $('#cmpPad').textContent = `Preparing: ${cf.name}…`;
+    try {
+      cmp.rig = await makeRig(cf.opts);
+      const c = cmp.rig.ctx;
+      cf.reportedMs = +(((c.baseLatency || 0) + (c.outputLatency || 0)) * 1000).toFixed(1);
+      cf.quantum = c.renderQuantumSize || 128;
+      cmp.taps = [];
+      $('#cmpPad').textContent = `Setting ${cmp.i + 1} of ${cmp.configs.length}: ${cf.name}. Tap firmly ${TAPS_PER} times.`;
+    } catch (e) {
+      cmp.results.push({ name: cf.name, opts: cf.opts, reportedMs: '–', medianMs: null, error: e.message });
+      cmp.i++; cmpRows(); return nextConfig();
+    }
+  }
+  function finishCmp() {
+    const ok = cmp.results.filter((r) => r.medianMs != null);
+    if (ok.length) {
+      const best = ok.reduce((a, b) => (b.medianMs < a.medianMs ? b : a));
+      best.best = true;
+      $('#cmpFig').innerHTML = `${Math.round(best.medianMs)}<small>ms</small>`;
+      $('#useBtn').hidden = false; $('#useBtn').dataset.i = String(cmp.results.indexOf(best));
+    }
+    cmpRows();
+    $('#cmpPad').textContent = 'Done. Press Start comparison to run it again.';
+    $('#cmpBtn').disabled = false;
+    report.settingsComparison = cmp.results.map(({ name, opts, reportedMs, medianMs, taps, quantum, error }) => ({ name, opts, reportedMs, medianMs: medianMs == null ? null : +medianMs.toFixed(1), taps, quantum, error }));
+    updateReport();
+    cmp.done = true;
+  }
+  $('#cmpBtn').addEventListener('click', async () => {
+    $('#cmpBtn').disabled = true; $('#useBtn').hidden = true;
+    const configs = [
+      { name: 'Interactive (default)', opts: { latencyHint: 'interactive' } },
+      { name: 'Smallest buffer', opts: { latencyHint: 0 } },
+      { name: '5 ms buffer hint', opts: { latencyHint: 0.005 } },
+      { name: 'Balanced', opts: { latencyHint: 'balanced' } },
+    ];
+    if (supportsRenderSize()) {
+      configs.push({ name: 'Smallest buffer, 64-frame blocks', opts: { latencyHint: 0, renderSizeHint: 64 } });
+      configs.push({ name: 'Smallest buffer, 32-frame blocks', opts: { latencyHint: 0, renderSizeHint: 32 } });
+    }
+    cmp = { configs, i: 0, rig: null, taps: [], results: [], busy: false };
+    $('#cmpT').innerHTML = ''; $('#cmpFig').innerHTML = '–<small>ms</small>';
+    await nextConfig();
+  });
+  $('#cmpPad').addEventListener('pointerdown', async (e) => {
+    e.preventDefault();
+    if (!cmp || cmp.done || !cmp.rig || cmp.busy) return;
+    cmp.busy = true;
+    const rig = cmp.rig, c = rig.ctx, cf = cmp.configs[cmp.i];
+    beep(0, c);
+    $('#cmpPad').classList.add('hit');
+    await new Promise((r) => setTimeout(r, 550));
+    $('#cmpPad').classList.remove('hit');
+    const s = await rig.snap(1.3), sr = c.sampleRate, x = s.data;
+    const ib = findBeep(x, sr, Math.max(0, x.length - Math.round(sr * 0.8)));
+    const it = ib > 0 ? findTap(x, sr, ib) : -1;
+    if (ib >= 0 && it >= 0) {
+      const v = (ib - it) / sr * 1000;
+      if (v < 300) cmp.taps.push(v); // ignore mis-detections
+    }
+    const left = TAPS_PER - cmp.taps.length;
+    $('#cmpPad').textContent = left > 0
+      ? `Setting ${cmp.i + 1} of ${cmp.configs.length}: ${cf.name}. ${cmp.taps.length ? cmp.taps.map((t) => Math.round(t)).join(' ') + ' ms. ' : ''}${left} more.`
+      : 'Next setting…';
+    if (left <= 0) {
+      cmp.results.push({ name: cf.name, opts: cf.opts, reportedMs: cf.reportedMs, quantum: cf.quantum, medianMs: median(cmp.taps), taps: cmp.taps.map((t) => +t.toFixed(1)) });
+      cmpRows();
+      cmp.i++;
+      await nextConfig();
+    }
+    cmp.busy = false;
+  });
+  $('#useBtn').addEventListener('click', () => {
+    const r = cmp.results[+$('#useBtn').dataset.i];
+    saveAudioPrefs(r.opts);
+    showPref();
+  });
+  $('#resetBtn').addEventListener('click', () => { saveAudioPrefs(null); showPref(); });
+  function showPref() {
+    const p = savedAudioPrefs();
+    $('#prefNote').textContent = p ? `All tools on this site now use: ${describe(p)}.` : 'All tools use the default setting (interactive).';
+    $('#resetBtn').hidden = !p;
+  }
+  showPref();
 
   // ---------------- Loopback ----------------
   $('#loopBtn').addEventListener('click', async () => {

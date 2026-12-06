@@ -1,16 +1,41 @@
 // core-audio: shared audio plumbing for every instrument in the project.
 // Plain ES module, no build step.
 
-/** Create (and resume) an AudioContext tuned for interactive playing. Call from a user gesture. */
-export async function createContext({ latencyHint = 'interactive', sampleRate } = {}) {
+const PREFS_KEY = 'soundfield.audio';
+
+/** Audio settings chosen in the latency lab (shared by every tool on this site), or null. */
+export function savedAudioPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); } catch { return null; }
+}
+export function saveAudioPrefs(prefs) {
+  try { prefs ? localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) : localStorage.removeItem(PREFS_KEY); } catch {}
+}
+
+/**
+ * Create (and resume) an AudioContext tuned for interactive playing. Call from a user gesture.
+ * Uses the lab's saved settings unless `ignoreSaved` is set; explicit options win over both.
+ */
+export async function createContext(opts = {}) {
+  const { ignoreSaved, ...explicit } = opts;
+  const o = { latencyHint: 'interactive', ...(ignoreSaved ? {} : savedAudioPrefs() || {}), ...explicit };
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  const opts = { latencyHint };
-  if (sampleRate) opts.sampleRate = sampleRate;
-  const ctx = new Ctx(opts);
+  let ctx;
+  try { ctx = new Ctx(o); } catch { ctx = new Ctx({ latencyHint: 'interactive' }); }
   // iOS: let Web Audio play through the hardware silent switch.
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
   return ctx;
+}
+
+/** Whether this browser supports choosing a smaller processing block (render quantum). */
+export function supportsRenderSize() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const c = new Ctx({ renderSizeHint: 64 });
+    const ok = c.renderQuantumSize === 64;
+    c.close();
+    return ok;
+  } catch { return false; }
 }
 
 const loaded = new WeakMap();
@@ -90,8 +115,8 @@ export function registerOffline(swUrl) {
 export async function createMaster(ctx, { ceilingDb = -1 } = {}) {
   await addWorklet(ctx, new URL('./limiter.worklet.js', import.meta.url).href);
   const input = new GainNode(ctx);
-  const glue = new DynamicsCompressorNode(ctx, { threshold: -18, knee: 12, ratio: 2.5, attack: 0.01, release: 0.25 });
-  const makeup = new GainNode(ctx, { gain: 1.6 });
+  const glue = new DynamicsCompressorNode(ctx, { threshold: -28, knee: 10, ratio: 3, attack: 0.02, release: 0.3 });
+  const makeup = new GainNode(ctx, { gain: 1.5 });
   const limiter = new AudioWorkletNode(ctx, 'limiter', {
     numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
     processorOptions: { ceilingDb, lookahead: 0.003, release: 0.15 },

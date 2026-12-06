@@ -79,6 +79,15 @@ a{color:var(--ink)}
   </section>
 
   <section>
+    <h2>Compare audio settings</h2>
+    <p class="note">Chrome can be asked for different audio buffer sizes. This tries each in turn and measures the real touch-to-sound delay for each, the same way as above: six firm nail taps per setting on the pad. Enable the microphone first.</p>
+    <div class="row"><button id="cmpBtn" type="button" disabled>Start comparison</button><button id="useBtn" class="ghost" type="button" hidden>Use the fastest in all tools</button><button id="resetBtn" class="ghost" type="button" hidden>Back to default</button></div>
+    <div class="big"><div class="pad" id="cmpPad">Enable the microphone first</div><div class="fig" id="cmpFig">–<small>ms</small></div></div>
+    <table><thead><tr><th>Setting</th><td>Chrome reports · measured</td></tr></thead><tbody id="cmpT"></tbody></table>
+    <p class="note" id="prefNote"></p>
+  </section>
+
+  <section>
     <h2>Speaker to microphone</h2>
     <p class="note">Plays eight beeps and listens for them. This gives the round-trip delay through the speaker and microphone, which matters later for playing together and for instruments that listen to the room.</p>
     <button id="loopBtn" type="button" disabled>Run loopback</button>

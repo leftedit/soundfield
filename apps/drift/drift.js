@@ -66,7 +66,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 
   function params() {
     return {
-      tension: S.tension, hold: S.hold, damp: 4 * Math.pow(0.02, S.sustain), wind: S.wind, level: S.volume,
+      tension: S.tension, hold: S.hold, damp: 4 * Math.pow(0.02, S.sustain), wind: S.wind, level: S.volume * 0.75,
       gravity: S.tilt ? S.tiltAmt * 0.7 : 0,
     };
   }

@@ -21,7 +21,15 @@ export class Gestures {
     this.pointers = new Map();
     el.style.touchAction = 'none';
     el.addEventListener('pointerdown', this._down, { passive: false });
-    el.addEventListener('pointermove', this._move, { passive: false });
+    // pointerrawupdate arrives as soon as the OS reports movement, instead of
+    // waiting for the next animation frame like pointermove (saves up to a frame).
+    this.raw = 'onpointerrawupdate' in window;
+    if (this.raw) {
+      el.addEventListener('pointerrawupdate', this._move);
+      el.addEventListener('pointermove', (e) => { if (this.pointers.has(e.pointerId)) e.preventDefault(); }, { passive: false });
+    } else {
+      el.addEventListener('pointermove', this._move, { passive: false });
+    }
     el.addEventListener('pointerup', this._up);
     el.addEventListener('pointercancel', this._up);
     el.addEventListener('lostpointercapture', this._up);
@@ -48,7 +56,7 @@ export class Gestures {
   _move = (e) => {
     const p = this.pointers.get(e.pointerId);
     if (!p) return;
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     const list = evs.length ? evs : [e];
     for (const ce of list) {
