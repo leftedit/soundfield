@@ -27,8 +27,11 @@ button{font:inherit;color:var(--ink);background:rgba(255,255,255,.45);border:1px
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #mute{min-width:88px;font-weight:600}
 #mute.on{background:var(--acc);color:#fff;border-color:var(--acc)}
-#mute:disabled{opacity:.4}
-@media(max-width:420px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 12px}#mute{min-width:76px}}
+#mute:disabled,#stop:disabled{opacity:.4}
+#stop{min-width:72px;font-weight:600}
+#stop.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(max-width:420px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 11px}#mute{min-width:72px}#stop{min-width:62px}}
+@media(max-width:370px){.name{display:none}}
 .sheet{position:fixed;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(27,26,23,.12)}
 .sheet.open{transform:none}
 .sheet h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
@@ -69,8 +72,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v0.4</small></div>
-  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
+  <div class="name">Pulse <small>entrained rhythm v0.5</small></div>
+  <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
 </div>
 
 <section id="mix" class="sheet" aria-label="Mixer">
@@ -97,7 +100,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
     <p>An orrery of drums. Each body strikes as it passes the top, each at its own speed. Pull draws them into a groove; Drift lets them wander.</p>
     <ul>
       <li>Drag a body along its orbit to scrub it, then let go and listen to it fall back in.</li>
-      <li>Tap an orbit to mute or unmute it. Drag the tempo in the centre up or down.</li>
+      <li>Tap an orbit to mute or unmute it. Drag the tempo in the centre up or down; tap the centre (or Stop) to stop and restart.</li>
       <li>Pinch in to tighten the groove, spread to loosen it, or use the strips at the bottom.</li>
     </ul>
     <button id="begin" type="button">Begin</button>

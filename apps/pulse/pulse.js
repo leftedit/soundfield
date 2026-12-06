@@ -88,6 +88,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   let ctx = null, node = null, master = null, dry = null, wet = null;
   let bodies = [], muted = [], solo = [];
   let st = null; // latest engine state
+  let running = true;
 
   // Every sound the engine can make: name, natural level, and how it is pitched
   // `base` puts every sound at the same short-term loudness (measured: loudest 50 ms and
@@ -237,7 +238,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       apply();
       autoSuspend(ctx);
       keepAwake();
-      $('#mute').disabled = false;
+      $('#mute').disabled = false; $('#stop').disabled = false;
       $('#intro').remove();
       haptic(12);
     } catch (err) {
@@ -246,6 +247,19 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     }
   }
   $('#begin').addEventListener('click', begin);
+
+  // ---------- stop / play ----------
+  function setRunning(on) {
+    running = on;
+    node?.port.postMessage({ type: 'params', params: { running } });
+    const b = $('#stop');
+    b.textContent = running ? 'Stop' : 'Play';
+    b.setAttribute('aria-pressed', String(!running));
+    b.classList.toggle('on', !running);
+    haptic(running ? 10 : 18);
+  }
+  $('#stop').addEventListener('click', () => setRunning(!running));
+  addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); setRunning(!running); } });
 
   // ---------- kill switch ----------
   function setMute(on) {
@@ -319,6 +333,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
         return;
       }
       if (k === 'tempo') {
+        if (!p.data.dragged && Math.abs(p.y - p.data.y0) < 6) return;
+        p.data.dragged = true;
         S.bpm = clamp(Math.round(p.data.bpm0 + (p.data.y0 - p.y) / 4), 40, 180); // 4 px per bpm, up = faster
         $('#s-bpm').value = S.bpm; $('#o-bpm').textContent = S.bpm;
         const tk = Math.round(S.bpm / 2); if (tk !== p.data.tick) { p.data.tick = tk; haptic(4); }
@@ -343,6 +359,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
           haptic(muted[i] ? 6 : 12);
         } else if (p.data.moved) node.port.postMessage({ type: 'release', i: p.data.ring });
       }
+      if (k === 'tempo' && !p.data.dragged && performance.now() - p.t0 < 400) setRunning(!running);
       if (k === 'pinch' || k === 'strip' || k === 'tempo') save();
       if (gest.pointers.size < 2) pinch = null;
     },
@@ -374,8 +391,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     grd.addColorStop(0, `rgba(232,67,46,${0.08 + 0.42 * lock * lock})`); grd.addColorStop(1, 'rgba(232,67,46,0)');
     g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, rIn * 0.95, 0, TAU); g.fill();
     g.fillStyle = '#1b1a17'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '600 22px "Instrument Sans", system-ui, sans-serif'; g.fillText(String(Math.round(S.bpm)), cx, cy - 6);
-    g.font = '13px "Instrument Sans", system-ui, sans-serif'; g.fillStyle = '#6f6555'; g.fillText('bpm', cx, cy + 14);
+    g.font = '600 22px "Instrument Sans", system-ui, sans-serif'; g.fillText(running ? String(Math.round(S.bpm)) : 'Stopped', cx, cy - 6);
+    g.font = '13px "Instrument Sans", system-ui, sans-serif'; g.fillStyle = '#6f6555'; g.fillText(running ? 'bpm' : 'tap to play', cx, cy + 14);
     for (const dir of [-1, 1]) { // drag hint: chevrons above and below the tempo
       const y = cy + dir * 38 - 4;
       g.beginPath(); g.moveTo(cx - 7, y - dir * 4); g.lineTo(cx, y + dir * 3); g.lineTo(cx + 7, y - dir * 4);

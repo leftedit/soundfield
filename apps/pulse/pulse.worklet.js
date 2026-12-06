@@ -132,7 +132,7 @@ class PulseProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const o = (options && options.processorOptions) || {};
-    this.p = { bpm: 96, pull: 0.6, drift: 0.3, level: 0.8 };
+    this.p = { bpm: 96, pull: 0.6, drift: 0.3, level: 0.8, running: true };
     Object.assign(this.p, o.params || {});
     this.Phi = 0;
     this.bodies = Array.from({ length: MAXB }, () => new Body());
@@ -192,7 +192,7 @@ class PulseProcessor extends AudioWorkletProcessor {
       let trig = -1;
       if (b.pendingHit) { trig = 0; b.pendingHit = false; }
       let e = b.r * this.Phi + b.off - b.ph; e -= Math.round(e);
-      if (!b.held) {
+      if (!b.held && p.running) {
         b.walk = b.walk * 0.9995 + (Math.random() - 0.5) * 0.004;
         const natural = b.r * f0 * (1 + p.drift * 0.08 * (b.det + b.walk));
         const pullHz = p.pull * 0.25 * b.r * f0 * Math.sin(TAU * e);
@@ -210,7 +210,7 @@ class PulseProcessor extends AudioWorkletProcessor {
       cr += Math.cos(TAU * e); ci += Math.sin(TAU * e); cn++;
       this.phOut[i] = b.ph;
     }
-    this.Phi += f0 * n / sr;
+    if (p.running) this.Phi += f0 * n / sr; // stopped: the clock and every body freeze in place
 
     const lvl = p.level;
     for (let j = 0; j < n; j++) { L[j] = soft(L[j]) * lvl; if (R !== L) R[j] = soft(R[j]) * lvl; }
