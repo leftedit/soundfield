@@ -38,6 +38,7 @@ class FxPad extends AudioWorkletProcessor {
     this.rph = 0;
     this.blocks = 0;
     this.beat = 0; // seconds per beat when synced to a tempo
+    this.wet = 1;  // how far the effect is in while engaged (the elastic return fades it out)
     this.port.onmessage = (e) => this.onMsg(e.data);
   }
 
@@ -51,6 +52,7 @@ class FxPad extends AudioWorkletProcessor {
     }
     if (m.hold != null) this.hold = !!m.hold;
     if (m.beat != null) this.beat = m.beat;
+    if (m.wet != null) this.wet = Math.max(0, Math.min(1, m.wet));
   }
   reset() {
     this.bufL.fill(0); this.bufR.fill(0);
@@ -76,7 +78,7 @@ class FxPad extends AudioWorkletProcessor {
     for (let j = 0; j < n; j++) {
       this.x += (this.tx - this.x) * this.sm;
       this.y += (this.ty - this.y) * this.sm;
-      this.eng += ((on ? 1 : 0) - this.eng) * this.em;
+      this.eng += ((on ? this.wet : 0) - this.eng) * this.em;
       const x = this.x, y = this.y, e = this.eng;
       const dl = iL[j], dr = iR[j];
       let wl = dl, wr = dr, insert = true; // insert effects replace the dry sound; others add to it

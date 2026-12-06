@@ -88,7 +88,7 @@ export function createFxPad({ button, mount, storageKey, haptic = () => {}, colo
   mount.querySelector('.progs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { setProg(b.dataset.p); haptic(6); } });
   setProg(prog);
 
-  function setHold(on) { hold = on; holdBtn.setAttribute('aria-pressed', String(on)); send({ hold: on }); }
+  function setHold(on) { hold = on; holdBtn.setAttribute('aria-pressed', String(on)); if (on && ret) { ret = null; } send({ hold: on, wet: 1 }); }
   holdBtn.addEventListener('click', () => { setHold(!hold); haptic(8); });
   holdBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   function setElastic(on) { elastic = on; elBtn.setAttribute('aria-pressed', String(on)); store(); if (!on && ret) finishReturn(); }
@@ -120,17 +120,17 @@ export function createFxPad({ button, mount, storageKey, haptic = () => {}, colo
     if (ptr != null || e.target.closest('.tools')) return;
     ret = null;
     ptr = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch {}
-    point(e); send({ touch: true }); pad.classList.add('live'); haptic(6);
+    point(e); send({ touch: true, wet: 1 }); pad.classList.add('live'); haptic(6);
   });
   pad.addEventListener('pointermove', (e) => { if (e.pointerId === ptr) point(e); });
   function up(e) {
     if (e && e.pointerId !== ptr) return;
     ptr = null; pad.classList.remove('live');
     // Elastic: keep the effect on and let the point glide home to the bottom-left corner.
-    if (e && elastic && !hold && xy && isOpen()) { ret = { vx: 0, vy: 0, t: performance.now() }; return; }
+    if (e && elastic && !hold && xy && isOpen()) { ret = { vx: 0, vy: 0, t: performance.now(), d0: Math.max(0.02, Math.hypot(xy.x, xy.y)) }; return; }
     send({ touch: false });
   }
-  function finishReturn() { ret = null; if (ptr == null) send({ touch: false }); }
+  function finishReturn() { ret = null; if (ptr == null) send({ touch: false, wet: 1 }); }
   // Critically damped spring towards (0,0): smooth, no bounce, mostly home in about a second and a half.
   function stepReturn(now) {
     const dt = Math.min(0.05, (now - ret.t) / 1000); ret.t = now;
@@ -141,7 +141,9 @@ export function createFxPad({ button, mount, storageKey, haptic = () => {}, colo
       xy[k] = Math.max(0, xy[k] + ret[v] * dt);
     }
     trail.push({ x: xy.x, y: xy.y, t: now });
-    send({ x: xy.x, y: xy.y });
+    // Cross-fade wet to dry along the way: fully wet where you let go, fully dry at the corner.
+    const k = Math.min(1, Math.hypot(xy.x, xy.y) / ret.d0), wet = k * k * (3 - 2 * k);
+    send({ x: xy.x, y: xy.y, wet });
     if (xy.x < 0.004 && xy.y < 0.004) { xy.x = 0; xy.y = 0; finishReturn(); }
   }
   pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
