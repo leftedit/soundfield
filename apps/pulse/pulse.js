@@ -145,6 +145,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       if (o?.db != null) x.db = o.db;
       if (o?.r != null) x.r = o.r;
       if (o?.pan != null) x.pan = o.pan;
+      x.shape = { ...SHAPE_DEF, ...(o?.shape || {}) };
       return x;
     });
     muted = bodies.map((_, i) => !!mix[i]?.muted);
@@ -154,6 +155,24 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     renderMixer();
   }
   function sendMutes() { bodies.forEach((_, i) => node?.port.postMessage({ type: 'mute', i, muted: !audible(i) })); }
+
+  // ---------- sound shaping ----------
+  // Per-circle knobs. v is the stored value; the knob works on 0..1 (to/from).
+  const lin = (min, max) => ({ to: (v) => (v - min) / (max - min), from: (k) => min + k * (max - min) });
+  const logm = (min, max) => ({ to: (v) => Math.log(v / min) / Math.log(max / min), from: (k) => min * Math.pow(max / min, k) });
+  const sgn = (v) => (v > 0 ? '+' : v < 0 ? '−' : '');
+  const SHAPE = [
+    { id: 'pitch', label: 'Pitch', def: 0, ...lin(-24, 24), snap: (v) => Math.round(v), fmt: (v) => `${sgn(v)}${Math.abs(Math.round(v))} st`, help: 'Tune in semitones' },
+    { id: 'decay', label: 'Decay', def: 1, ...logm(0.25, 4), snap: (v) => (Math.abs(Math.log2(v)) < 0.06 ? 1 : v), fmt: (v) => `×${v.toFixed(2)}`, help: 'Length of the sound' },
+    { id: 'attack', label: 'Attack', def: 0, ...lin(0, 0.08), fmt: (v) => `${Math.round(v * 1000)} ms`, help: 'Fade-in: softens the hit' },
+    { id: 'tone', label: 'Tone', def: 0, ...lin(-1, 1), snap: (v) => (Math.abs(v) < 0.04 ? 0 : v), fmt: (v) => (v === 0 ? 'flat' : v < 0 ? `dark ${Math.round(-v * 100)}` : `thin ${Math.round(v * 100)}`), help: 'Left darker, right thinner and brighter' },
+    { id: 'drive', label: 'Drive', def: 0, ...lin(0, 1), fmt: (v) => `${Math.round(v * 100)}`, help: 'Saturation: thicker and grittier' },
+    { id: 'bend', label: 'Bend', def: 0, ...lin(-1, 1), snap: (v) => (Math.abs(v) < 0.04 ? 0 : v), fmt: (v) => (v === 0 ? 'off' : `${sgn(v)}${Math.round(Math.abs(v) * 24)} st`), help: 'Pitch swoop at the start of each hit' },
+    { id: 'mod', label: 'Mod', def: 0, ...lin(0, 1), fmt: (v) => `${Math.round(v * 100)}`, help: 'Wobble the pitch with an LFO' },
+    { id: 'rate', label: 'Rate', def: 5, ...logm(0.2, 30), fmt: (v) => `${v < 10 ? v.toFixed(1) : Math.round(v)} Hz`, help: 'LFO speed' },
+  ];
+  const SHAPE_DEF = Object.fromEntries(SHAPE.map((k) => [k.id, k.def]));
+  const knobDeg = (k) => (k - 0.5) * 270;
 
   // ---------- mixer ----------
   // Speed = strikes per beat.
@@ -173,14 +192,14 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   const scaleHtml = TICKS.map(([db, l]) => `<span style="bottom:${(dbToPos(db) * 100).toFixed(1)}%">${l}</span>`).join('');
 
   // Relative drag control for faders and knobs: drag for fine control, double-tap resets, arrow keys step.
-  function dragCtl(el, { get, set, reset, span = 176, step = 0.02, both = false }) {
+  function dragCtl(el, { get, set, reset, span = 176, step = 0.02, both = false, onStart, onEnd }) {
     let start = null, lastTap = 0;
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault(); el.focus({ preventScroll: true });
       try { el.setPointerCapture(e.pointerId); } catch {}
       const now = performance.now();
       if (now - lastTap < 300) { reset(); lastTap = 0; start = null; haptic(8); return; }
-      lastTap = now;
+      lastTap = now; onStart?.();
       start = { x: e.clientX, y: e.clientY, v: get() };
     });
     el.addEventListener('pointermove', (e) => {
@@ -188,7 +207,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       const d = (start.y - e.clientY) + (both ? e.clientX - start.x : 0);
       set(clamp(start.v + d / span, 0, 1));
     });
-    const end = () => { start = null; };
+    const end = () => { if (start) onEnd?.(); start = null; };
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
     el.addEventListener('keydown', (e) => {
       const k = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step }[e.key];
@@ -209,6 +228,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
         <div class="sh"><span class="num" id="num${i}">${i + 1}</span><span class="nm" id="nm${i}"></span></div>
         <select class="sel" id="v${i}" aria-label="Circle ${i + 1} sound">${opts}</select>
         <select class="sel" id="r${i}" aria-label="Circle ${i + 1} speed, strikes per beat">${speedOpts}</select>
+        <div class="shape">${SHAPE.map((k) => `<div class="kc"><div class="knob sm" id="k${k.id}${i}" role="slider" tabindex="0" aria-label="Circle ${i + 1} ${k.label}: ${k.help}" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="kl" id="kl${k.id}${i}">${k.label}</span></div>`).join('')}</div>
         <div class="knob" id="p${i}" role="slider" tabindex="0" aria-label="Circle ${i + 1} pan" aria-valuemin="-100" aria-valuemax="100"><i></i></div>
         <output class="ro" id="po${i}"></output>
         <div class="ms"><button class="tog m" id="m${i}" type="button" aria-label="Mute circle ${i + 1}" aria-pressed="false">M</button><button class="tog s" id="so${i}" type="button" aria-label="Solo circle ${i + 1}" aria-pressed="false">S</button></div>
@@ -233,6 +253,20 @@ import { Gestures } from '../../packages/gesture/gesture.js';
         node?.port.postMessage({ type: 'rate', i, r: b.r });
         remember(i, 'r', b.r); haptic(6);
       });
+      for (const k of SHAPE) {
+        const el = $(`#k${k.id}${i}`), lab = $(`#kl${k.id}${i}`);
+        let tm = 0;
+        const show = () => { clearTimeout(tm); lab.textContent = k.fmt(b.shape[k.id]); lab.classList.add('on'); };
+        const hide = () => { tm = setTimeout(() => { lab.textContent = k.label; lab.classList.remove('on'); }, 900); };
+        const put = (v) => { b.shape[k.id] = v; node?.port.postMessage({ type: 'shape', i, shape: b.shape }); remember(i, 'shape', { ...b.shape }); syncMixer(); show(); };
+        dragCtl(el, {
+          get: () => k.to(b.shape[k.id]), span: 140, both: true, step: 0.02,
+          set: (kv) => put(k.snap ? k.snap(k.from(kv)) : k.from(kv)),
+          reset: () => { put(k.def); hide(); },
+          onStart: show, onEnd: hide,
+        });
+        el.addEventListener('keyup', hide);
+      }
       dragCtl($('#p' + i), {
         get: () => ((b.pan || 0) + 1) / 2, span: 120, both: true, step: 0.025,
         set: (v) => { b.pan = Math.round((v * 2 - 1) * 20) / 20; node?.port.postMessage({ type: 'pan', i, pan: b.pan }); remember(i, 'pan', b.pan); syncMixer(); },
@@ -271,6 +305,14 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       placeFader('l' + i, b.db);
       const pan = b.pan || 0;
       $('#po' + i).textContent = fmtPan(pan);
+      for (const k of SHAPE) {
+        const el = document.getElementById(`k${k.id}${i}`); if (!el) continue;
+        const v = b.shape[k.id];
+        el.firstElementChild.style.transform = `rotate(${knobDeg(k.to(v))}deg)`;
+        el.classList.toggle('set', Math.abs(v - k.def) > 1e-6);
+        el.setAttribute('aria-valuenow', String(Math.round(k.to(v) * 100)));
+        el.setAttribute('aria-valuetext', k.fmt(v));
+      }
       $('#p' + i).firstElementChild.style.transform = `rotate(${pan * 135}deg)`;
       $('#p' + i).setAttribute('aria-valuenow', String(Math.round(pan * 100)));
     });

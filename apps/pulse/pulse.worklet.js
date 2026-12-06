@@ -56,9 +56,11 @@ const VOICES = {
 };
 
 // Topology-preserving state-variable filter; tick() leaves lp/bp/hp on the object (no allocation).
-function mkSvf(fc, q) {
-  const g = Math.tan(Math.PI * Math.min(fc, sampleRate * 0.45) / sampleRate), k = 1 / q, a1 = 1 / (1 + g * (g + k));
-  return { a1, a2: g * a1, a3: g * g * a1, k, ic1: 0, ic2: 0, lp: 0, bp: 0, hp: 0 };
+function mkSvf(fc, q) { return setSvf({ ic1: 0, ic2: 0, lp: 0, bp: 0, hp: 0 }, fc, q); }
+function setSvf(f, fc, q) {
+  const g = Math.tan(Math.PI * Math.min(Math.max(fc, 10), sampleRate * 0.45) / sampleRate), k = 1 / q, a1 = 1 / (1 + g * (g + k));
+  f.a1 = a1; f.a2 = g * a1; f.a3 = g * g * a1; f.k = k;
+  return f;
 }
 function svfTick(f, x) {
   const v3 = x - f.ic2, v1 = f.a1 * f.ic1 + f.a2 * v3, v2 = f.ic2 + f.a2 * f.ic1 + f.a3 * v3;
@@ -73,6 +75,32 @@ class Body {
     this.gain = 1; this.pan = 0; this.freq = 100; this.setVoice('kick');
     this.pendingHit = false;
     this.pk = 0;
+    // Sound shaping (per circle): pitch, envelope, tone, drive, pitch bend and an LFO on pitch.
+    this.P = 1; this.D = 1; this.att = 0; this.tone = 0; this.drv = 0; this.bend = 0; this.mod = 0; this.lrate = 5; this.lph = 0;
+    this.pm = 1; this.dpk = 0; this.tf = mkSvf(20000, 0.707); this.dk = 1; this.dkn = Math.tanh(1);
+  }
+  setShape(sh = {}) {
+    this.P = Math.pow(2, (sh.pitch || 0) / 12);
+    this.D = sh.decay || 1;
+    this.att = sh.attack || 0;
+    this.tone = sh.tone || 0;
+    this.drv = sh.drive || 0; this.dk = 1 + this.drv * 6; this.dkn = Math.tanh(this.dk);
+    this.bend = sh.bend || 0; this.mod = sh.mod || 0; this.lrate = sh.rate || 5;
+    // Tone: left of centre is a low-pass (darker), right a high-pass (thinner, brighter).
+    if (this.tone < 0) setSvf(this.tf, 20000 * Math.pow(2, this.tone * 7), 0.707);
+    else if (this.tone > 0) setSvf(this.tf, 20 * Math.pow(2, this.tone * 8), 0.707);
+    this.retune(this.P);
+  }
+  // Move the voice's filters with its current pitch.
+  retune(pm) {
+    const v = this.v;
+    if (v.kind === 'noise' || v.kind === 'clap') {
+      const g = Math.tan(Math.PI * Math.min(v.fc * pm, sampleRate * 0.45) / sampleRate), k = 1 / v.q;
+      this.sa1 = 1 / (1 + g * (g + k)); this.sa2 = g * this.sa1; this.sa3 = g * this.sa2; this.sk = k;
+    } else if (v.kind === 'drum') {
+      if (v.noise) { setSvf(this.nf, v.noise.fc * pm, v.noise.q); setSvf(this.nhp, v.noise.fc * pm * 0.5, 0.7); }
+      if (v.metal) { setSvf(this.mf, v.metal.fc * pm, v.metal.q); setSvf(this.mhp, v.metal.hp * pm, 0.7); }
+    }
   }
   setVoice(name) {
     this.vname = name; this.v = VOICES[name] || VOICES.kick;
@@ -98,12 +126,14 @@ class Body {
       for (let k = 0; k < 6; k++) this.mph[k] = Math.random();
       if (v.noise) { this.nf = mkSvf(v.noise.fc, v.noise.q); this.nhp = mkSvf(v.noise.fc * 0.5, 0.7); }
       if (v.metal) { this.mf = mkSvf(v.metal.fc, v.metal.q); this.mhp = mkSvf(v.metal.hp, 0.7); }
+      if (this.P) this.retune(this.P);
     } else if (v.kind === 'noise' || v.kind === 'clap') {
       const g = Math.tan(Math.PI * Math.min(v.fc, sampleRate * 0.45) / sampleRate), k = 1 / v.q;
       this.sa1 = 1 / (1 + g * (g + k)); this.sa2 = g * this.sa1; this.sa3 = g * this.sa2; this.sk = k;
+      if (this.P) this.retune(this.P);
     }
   }
-  strike(vel) { this.t = 0; this.amp = vel; this.kph = 0; if (this.tph) this.tph.fill(0); }
+  strike(vel) { this.t = 0; this.amp = vel; this.kph = 0; this.dpk = 0; if (this.tph) this.tph.fill(0); }
 
   // One sample of a drum-machine voice at time t (samples since the strike), peak about 1.
   drum(v, t, sr) {
@@ -111,9 +141,9 @@ class Body {
     if (v.tones) {
       for (let k = 0; k < v.tones.length; k++) {
         const tn = v.tones[k];
-        const f = tn.f * (1 + (tn.sweep || 0) * Math.exp(-t / ((tn.sweepT || 0.01) * sr)));
+        const f = tn.f * this.pm * (1 + (tn.sweep || 0) * Math.exp(-t / ((tn.sweepT || 0.01) * sr)));
         let ph = this.tph[k] + f / sr; if (ph >= 1) ph -= 1; this.tph[k] = ph;
-        s += Math.sin(TAU * ph) * Math.exp(-t / (tn.dec * sr)) * tn.amp;
+        s += Math.sin(TAU * ph) * Math.exp(-t / (tn.dec * this.D * sr)) * tn.amp;
       }
       s *= Math.min(1, t / (0.0003 * sr)); // a fraction of a millisecond, so the start does not click
     }
@@ -123,9 +153,9 @@ class Body {
       if (nz.bursts) {
         env = 0;
         for (let q = 0; q < nz.bursts.length; q++) { const o = nz.bursts[q]; if (ms >= o) env += Math.exp(-(ms - o) / nz.burstDec); }
-        env = env * (1 - nz.tail) + Math.exp(-ms / nz.tailDec) * nz.tail;
+        env = env * (1 - nz.tail) + Math.exp(-ms / (nz.tailDec * this.D)) * nz.tail;
       } else {
-        env = Math.exp(-t / (nz.dec * sr));
+        env = Math.exp(-t / (nz.dec * this.D * sr));
         if (nz.att) env *= Math.min(1, t / (nz.att * sr));
       }
       if (env > 1e-5) {
@@ -138,10 +168,11 @@ class Body {
     if (v.metal) {
       const m = v.metal, fr = m.freqs, ph = this.mph;
       let x = 0;
-      for (let k = 0; k < fr.length; k++) { let p = ph[k] + fr[k] / sr; if (p >= 1) p -= 1; ph[k] = p; x += p < 0.5 ? 1 : -1; }
+      const pm = this.pm;
+      for (let k = 0; k < fr.length; k++) { let p = ph[k] + fr[k] * pm / sr; if (p >= 1) p -= 1; ph[k] = p; x += p < 0.5 ? 1 : -1; }
       x /= fr.length;
-      let env = Math.exp(-t / (m.dec * sr));
-      if (m.dec2) env = env * (1 - m.mix2) + Math.exp(-t / (m.dec2 * sr)) * m.mix2;
+      let env = Math.exp(-t / (m.dec * this.D * sr));
+      if (m.dec2) env = env * (1 - m.mix2) + Math.exp(-t / (m.dec2 * this.D * sr)) * m.mix2;
       svfTick(this.mf, x); svfTick(this.mhp, this.mf.bp);
       s += this.mhp.hp * env * m.amp;
     }
@@ -152,17 +183,25 @@ class Body {
 
   // Render this voice into L/R from sample `start`, triggering at `trig` (-1 = no trigger).
   render(L, R, n, trig) {
-    if (trig < 0 && this.t > sampleRate * 3 && (this.v.kind !== 'drone' || this.lvl < 1e-5)) return;
+    if (trig < 0 && this.t > sampleRate * 3 * this.D && (this.v.kind !== 'drone' || this.lvl < 1e-5)) return;
+    const dyn = this.bend !== 0 || this.mod > 0;
     const v = this.v, sr = sampleRate;
     const gl = this.gain * Math.sqrt(0.5 * (1 - this.pan)), gr = this.gain * Math.sqrt(0.5 * (1 + this.pan));
     for (let j = 0; j < n; j++) {
       if (j === trig) this.strike(0.85 + 0.15 * Math.random());
       const t = this.t, a = this.amp;
       let s = 0;
+      if (dyn) {
+        let pm = this.P;
+        if (this.bend) pm *= Math.pow(2, this.bend * 2 * Math.exp(-t / (0.06 * this.D * sr))); // up to ±2 octaves, settling
+        if (this.mod) { this.lph += this.lrate / sr; if (this.lph > 1) this.lph -= 1; pm *= Math.pow(2, this.mod * 0.6 * Math.sin(TAU * this.lph)); }
+        this.pm = pm;
+        if ((j & 31) === 0) this.retune(pm);
+      } else this.pm = this.P;
       if (v.kind === 'kick') {
-        const f = this.freq * (1 + v.sweep * Math.exp(-t / (v.sweepT * sr)));
+        const f = this.freq * this.pm * (1 + v.sweep * Math.exp(-t / (v.sweepT * sr)));
         this.kph += f / sr; if (this.kph > 1) this.kph -= 1;
-        s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * sr)) * a * Math.min(1, t / (0.002 * sr));
+        s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * this.D * sr)) * a * Math.min(1, t / (0.002 * sr));
         if (v.click && t < sr * 0.004) s += (Math.random() * 2 - 1) * Math.exp(-t / (0.0015 * sr)) * v.click * a;
       } else if (v.kind === 'drum') {
         s = this.drum(v, t, sr) * a;
@@ -198,10 +237,10 @@ class Body {
           const ms = t / sr * 1000;
           env = 0;
           for (let q = 0; q < 3; q++) { const o = CLAP_OFFS[q]; if (ms >= o) env += Math.exp(-(ms - o) / 4); }
-          env = env * 0.5 + Math.exp(-ms / 80) * 0.5;
+          env = env * 0.5 + Math.exp(-ms / (80 * this.D)) * 0.5;
           env *= a;
         } else {
-          env = Math.exp(-t / (v.dec * sr)) * a;
+          env = Math.exp(-t / (v.dec * this.D * sr)) * a;
           if (v.att) env *= Math.min(1, t / (v.att * sr));
         }
         const x0 = (Math.random() * 2 - 1) * env;
@@ -209,6 +248,13 @@ class Body {
         this.ic1 = 2 * v1 - this.ic1; this.ic2 = 2 * v2 - this.ic2;
         s = v.mode === 'hp' ? x0 - this.sk * v1 - v2 : v1 * (v.kind === 'clap' ? 2.2 : 1.6);
       }
+      if (this.att > 0 && t < this.att * sr) s *= t / (this.att * sr);
+      if (this.drv > 0) {
+        // Saturate relative to this hit's own peak so the loudest point stays put and the body fattens.
+        const as = s < 0 ? -s : s; if (as > this.dpk) this.dpk = as;
+        if (this.dpk > 1e-6) s = Math.tanh(s * this.dk / this.dpk) / this.dkn * this.dpk;
+      }
+      if (this.tone !== 0) { svfTick(this.tf, s); s = this.tone < 0 ? this.tf.lp : this.tf.hp; }
       this.t = t + 1;
       L[j] += s * gl; R[j] += s * gr;
       const o = (s < 0 ? -s : s) * this.gain; if (o > this.pk) this.pk = o; // channel meter
@@ -237,7 +283,7 @@ class PulseProcessor extends AudioWorkletProcessor {
       if (!d) { b.on = false; continue; }
       b.on = true; b.r = d.r; b.off = d.off || 0; b.gain = d.gain ?? 1; b.pan = d.pan || 0;
       b.freq = d.freq || 100; b.muted = !!d.muted; b.held = false;
-      b.setVoice(d.voice);
+      b.setVoice(d.voice); b.setShape(d.shape);
       b.ph = ((b.r * this.Phi + b.off) % 1 + 1) % 1;
     }
   }
@@ -251,6 +297,7 @@ class PulseProcessor extends AudioWorkletProcessor {
       case 'freq': if (b) { b.freq = m.freq; b.coef(); } break;
       case 'gain': if (b) b.gain = m.gain; break;
       case 'pan': if (b) b.pan = m.pan; break;
+      case 'shape': if (b) b.setShape(m.shape); break;
       case 'rate': if (b) b.r = m.r; break;
       case 'voice': if (b) { b.freq = m.freq || b.freq; b.gain = m.gain ?? b.gain; b.setVoice(m.voice); } break;
       case 'hold': {
