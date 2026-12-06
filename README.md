@@ -5,7 +5,7 @@ Browser touch instruments, Android-first. Plain ES modules, no build step.
 ```
 packages/core-audio   AudioContext setup, worklet loading, reverb IR, wake lock, scales
 packages/gesture      Pointer Events → per-finger features (position, velocity, contact size, pressure)
-apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable)
+apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable), with 11 sounds
 apps/lab              Latency lab: device info, touch capabilities, tap-to-sound + loopback latency, DSP headroom
 ```
 

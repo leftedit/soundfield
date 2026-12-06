@@ -3,6 +3,7 @@ import { NOTE_NAMES, SCALES, scaleNotes, midiToHz } from '../../packages/core-au
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
+import { SOUNDS } from './sounds.js';
 
 {
   const N = 128, MAXV = 8, DOTS = 10, TAU = Math.PI * 2;
@@ -20,7 +21,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
     { id: 'tiltAmt', label: 'Tilt amount', min: 0, max: 1, def: 0.5 },
   ];
-  const DEF = { key: 2, scale: 'Pentatonic major', oct: 2, tilt: true, chords: false, prog: 'Float', auto: true, every: 8 };
+  const DEF = { sound: 'scan', key: 2, scale: 'Pentatonic major', oct: 2, tilt: true, chords: false, prog: 'Float', auto: true, every: 8 };
   for (const s of SLIDERS) DEF[s.id] = s.def;
   let S = { ...DEF };
   try { Object.assign(S, JSON.parse(localStorage.getItem('drift.v0') || '{}')); } catch {}
@@ -57,15 +58,30 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   $('#mute').addEventListener('pointerdown', (e) => { e.preventDefault(); setMute(!master?.muted); });
   $('#mute').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMute(!master?.muted); } });
   addEventListener('keydown', (e) => { if (e.key === 'm' || e.key === 'M' || e.key === 'Escape') setMute(e.key === 'Escape' ? true : !master?.muted); });
-  $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
+  $('#tune').addEventListener('click', () => { $('#sounds').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#calm').addEventListener('click', () => node?.port.postMessage({ type: 'reset' }));
 
   // ---------- top bar ----------
-  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#chordsBtn'), 'chords', 'Chord progressions'); iconBtn($('#fxBtn'), 'fx', 'Effects pad');
+  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#soundsBtn'), 'sounds', 'Sounds'); iconBtn($('#chordsBtn'), 'chords', 'Chord progressions'); iconBtn($('#fxBtn'), 'fx', 'Effects pad');
   $('#chordsBtn').addEventListener('click', () => setChordMode(!S.chords));
   $('#chordsBtn').setAttribute('aria-pressed', String(!!S.chords)); document.body.classList.toggle('chords', !!S.chords); iconBtn($('#tune'), 'settings', 'Settings');
-  linkPanel($('#tune'), $('#sheet'));
+  linkPanel($('#tune'), $('#sheet')); linkPanel($('#soundsBtn'), $('#sounds'));
+
+  // ---------- sounds ----------
+  const snd = () => SOUNDS.find((x) => x.id === S.sound) || SOUNDS[0];
+  $('#sndList').innerHTML = SOUNDS.map((x) => `<button type="button" data-id="${x.id}" aria-pressed="false"><b>${x.name}</b><span>${x.desc}</span></button>`).join('');
+  const syncSounds = () => $('#sndList').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === S.sound)));
+  function setSound(id) {
+    S.sound = id; const x = snd();
+    for (const k of ['tension', 'hold', 'sustain', 'wind', 'bright', 'space']) setSlider(k, x.phys[k]);
+    syncSounds(); save(); apply();
+    node?.port.postMessage({ type: 'sound', sound: x.sound });
+  }
+  $('#sndList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSound(b.dataset.id); });
+  $('#soundsBtn').addEventListener('click', () => { $('#sheet').classList.remove('open'); $('#sounds').classList.toggle('open'); });
+  $('#soundsDone').addEventListener('click', () => $('#sounds').classList.remove('open'));
+  syncSounds();
 
   // ---------- FX pad ----------
   const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'drift.fx', colour: [255, 138, 107] });
@@ -77,7 +93,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   function params() {
     return {
       tension: S.tension, hold: S.hold, damp: 4 * Math.pow(0.02, S.sustain), wind: S.wind, level: S.volume * 0.75,
-      gravity: S.tilt ? S.tiltAmt * 0.7 : 0,
+      gravity: S.tilt ? S.tiltAmt * 0.7 : 0, attack: snd().phys.attack, release: snd().phys.release,
     };
   }
   function apply() {
@@ -94,7 +110,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     try {
       ctx = await createContext();
       await addWorklet(ctx, new URL('./drift.worklet.js', import.meta.url).href);
-      node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { params: params() } });
+      node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { params: params(), sound: snd().sound } });
       lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5 });
       const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);

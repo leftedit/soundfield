@@ -33,9 +33,9 @@ a{color:var(--dim)}
 #intro li{margin:4px 0}
 #begin{background:var(--acc);color:#2a0f08;border:0;font-weight:600;padding:0 26px;font-size:17px}
 #err{color:var(--acc);min-height:1.4em;margin-top:12px}
-#sheet{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease}
-#sheet.open{transform:none}
-#sheet h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+#sheet,#sounds{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease}
+#sheet.open,#sounds.open{transform:none}
+#sheet h2,#sounds h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
 .row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;align-items:center;gap:10px;min-height:44px}
 .row label{color:var(--dim);font-size:14px}
 .row output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
@@ -53,16 +53,22 @@ body.chords #chordBar{display:flex}
 #chordBar .every{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
 #chordBar .every output{font-size:13px;color:var(--dim);width:3em;text-align:right;font-variant-numeric:tabular-nums}
 :root{--fx-bg:rgba(11,42,44,.55);--fx-grid:rgba(238,243,238,.07);--fx-edge:rgba(238,243,238,.25);--fx-chip:rgba(11,42,44,.85);--on-acc:#2a0f08}
-@media(max-width:400px){.name small{display:none}}
-@media (prefers-reduced-motion:reduce){#sheet{transition:none}}
+.snds{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.snds button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:10px 12px;border-radius:14px;min-height:64px}
+.snds b{font-weight:600;font-size:15px}
+.snds span{font-size:12.5px;line-height:1.3;color:var(--dim)}
+.snds button[aria-pressed=true]{background:var(--acc);border-color:var(--acc)}
+.snds button[aria-pressed=true] b,.snds button[aria-pressed=true] span{color:#2a0f08}
+@media(max-width:460px){.name small{display:none}}
+@media (prefers-reduced-motion:reduce){#sheet,#sounds{transition:none}}
 </style>
 </head>
 <body>
 <canvas id="stage" aria-label="Drift instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Drift <small>scanned synthesis v1.3</small></div>
-  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="chordsBtn" type="button" aria-pressed="false"></button><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
+  <div class="name">Drift <small>scanned synthesis v1.4</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="soundsBtn" type="button" aria-controls="sounds"></button><button id="chordsBtn" type="button" aria-pressed="false"></button><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
 </div>
 
 <section id="fx"></section>
@@ -72,6 +78,12 @@ body.chords #chordBar{display:flex}
   <button id="auto" type="button" aria-pressed="true" title="Step through the chords on its own">Auto</button>
   <label class="every"><input id="every" type="range" min="2" max="30" step="1" aria-label="Seconds per chord"><output id="everyOut"></output></label>
 </div>
+
+<section id="sounds" aria-label="Sounds">
+  <h2>Sounds <button id="soundsDone" type="button">Done</button></h2>
+  <div class="snds" id="sndList"></div>
+  <p class="hint">Each sound changes both the voice and how the loop moves (its tension, hold, sustain, wind, brightness and space), so the sliders in Settings jump to suit it. You can still adjust them afterwards. Notes keep playing while you switch.</p>
+</section>
 
 <section id="sheet" aria-label="Sound settings">
   <h2>Settings <button id="close" type="button">Done</button></h2>

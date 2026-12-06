@@ -11,6 +11,29 @@ const MAXV = 8;
 const TAU = Math.PI * 2;
 const SUBSTEPS = 4;
 const WIND_MODES = 4;
+const SINN = 4096, SIN = new Float32Array(SINN + 1);
+for (let i = 0; i <= SINN; i++) SIN[i] = Math.sin((i / SINN) * TAU);
+const sin1 = (ph) => { const x = ph * SINN, i = x | 0; return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - i); }; // ph in [0,1)
+
+// Sound: how each voice is built on top of the scanned wavetable. Every number glides when the sound
+// changes, so switching sounds never clicks. Partials (p1–p3) are extra reads of the wavetable (pt 1)
+// or pure sines (pt 0) at a frequency ratio; they can grow in slowly (pin s) or ring and die (pdec s).
+const SND = {
+  gain: 1, tableG: 1, spread: 2.5,         // base wavetable level; L/R detune in cents
+  toneLo: 18, toneHi: 18, bloomT: 4,       // voice filter, in harmonics: opens from Lo to Hi over bloomT s; closes as it fades
+  p1r: 2, p1g: 0, p1t: 1, p1in: 0, p1dec: 0,
+  p2r: 3, p2g: 0, p2t: 0, p2in: 0, p2dec: 0,
+  p3r: 4, p3g: 0, p3t: 0, p3in: 0, p3dec: 0,
+  sub: 0,                                  // sine an octave down
+  breath: 0, breathQ: 8, breathR: 1,       // pitched breath noise (band-pass at breathR × the note)
+  vowel: 0, vowelRate: 0.03,               // formant filter on the mix, drifting through vowels
+  trem: 0, tremRate: 0.2,                  // slow swell in level
+  wow: 0, wowRate: 0.3, drift: 1,          // pitch wobble (cents), random wander
+  sag: 0,                                  // cents the pitch sinks as a note fades
+  fold: 0, foldLfo: 0,                     // wavefolding, with a very slow sweep
+  sparkle: 0, sparkleDec: 0.5,             // high glints per second per voice, and their ring time
+};
+const VOWELS = [[800, 1150, 2900], [350, 2000, 2800], [270, 2140, 2950], [450, 800, 2830], [325, 700, 2700]]; // a e i o u
 
 class DriftProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -52,6 +75,9 @@ class DriftProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < MAXV; i++) {
       this.voices.push({ on: false, f: 220, ft: 220, a: 0, phL: Math.random() * N, phR: Math.random() * N, lpL: 0, lpR: 0, dr: 0 });
     }
+    for (const v of this.voices) Object.assign(v, { age: 0, bl: 0, sg: 0, pp: [0, 0, 0], sub: 0, b1: 0, b2: 0, tph: Math.random(), wph: Math.random(), gr: [{ on: false }, { on: false }, { on: false }] });
+    this.snd = { ...SND, ...(o.sound || {}) }; this.sndT = { ...this.snd };
+    this.vph = Math.random(); this.fph = Math.random(); this.fm = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     (o.voices || []).forEach((f, i) => { const v = this.voices[i]; if (v) { v.on = true; v.f = v.ft = f; v.a = 1; } });
 
     this.dc = [0, 0, 0, 0];
@@ -64,11 +90,13 @@ class DriftProcessor extends AudioWorkletProcessor {
   onMsg(m) {
     switch (m.type) {
       case 'params': Object.assign(this.p, m.params); break;
+      case 'sound': this.sndT = { ...SND, ...m.sound }; break;
       case 'grab': this.grabs.set(m.id, { a: m.angle, w: m.width, t: m.target, s: m.strength ?? 1 }); break;
       case 'release': this.grabs.delete(m.id); break;
       case 'voice': {
         const v = this.voices[m.i];
         if (!v) break;
+        if (m.on && (!v.on || v.a < 0.02 || (m.freq && Math.abs(Math.log2(m.freq / v.ft)) > 0.04))) v.age = 0; // a new note: partials start again
         if (m.freq) { v.ft = m.freq; if (v.a < 1e-4) v.f = m.freq; }
         v.on = !!m.on;
         break;
@@ -152,31 +180,123 @@ class DriftProcessor extends AudioWorkletProcessor {
     for (const v of this.voices) sumA += v.a;
     const norm = 1 / Math.sqrt(Math.max(1, sumA));
 
+    // Sound settings glide toward the chosen sound (~130 ms).
+    const q = this.snd, qt = this.sndT;
+    for (const k in qt) q[k] += (qt[k] - q[k]) * 0.02;
+    const dtb = n / sr;
+
     for (const v of this.voices) {
       const target = v.on ? 1 : 0;
-      if (!v.on && v.a < 1e-5) { v.a = 0; continue; }
+      if (!v.on && v.a < 1e-5) { v.a = 0; v.bl = 0; continue; }
       const tau = v.on ? p.attack : p.release;
       const a0 = v.a;
       const a1 = target + (a0 - target) * Math.exp(-n / (sr * tau));
       v.a = a1;
+      v.age += dtb;
       v.f += (v.ft - v.f) * (1 - Math.exp(-n / (sr * (p.glide || 0.12)))); // glide between pitches
       v.dr = (v.dr + (Math.random() - 0.5) * 0.02) * 0.995; // slow pitch wander
-      const base = (v.f * (1 + v.dr * 0.002) / sr) * N;
-      const incL = base * 0.99855, incR = base * 1.00145; // ±2.5 cents
-      const fc = Math.min(16000, v.f * 18);
+      // Bloom: the filter opens while the note is held, and closes as it fades, so tails darken naturally.
+      v.bl += ((v.on ? 1 : 0) - v.bl) * (1 - Math.exp(-dtb / (v.on ? Math.max(0.05, q.bloomT) : p.release * 0.5)));
+      v.sg += ((v.on ? 0 : 1) - v.sg) * (1 - Math.exp(-dtb / (p.release * 0.7))); // sag: pitch sinks as it fades
+      v.tph = (v.tph + q.tremRate * dtb) % 1; v.wph = (v.wph + q.wowRate * dtb) % 1;
+      const cents = v.dr * 3.46 * q.drift + q.wow * sin1(v.wph) - q.sag * v.sg;
+      const fr0 = v.f * Math.pow(2, cents / 1200);
+      const base = (fr0 / sr) * N;
+      const sp = q.spread * 0.000578; // cents → ratio
+      const incL = base * (1 - sp), incR = base * (1 + sp);
+      const fc = Math.min(16000, fr0 * (q.toneLo + (q.toneHi - q.toneLo) * v.bl));
       const lpk = 1 - Math.exp((-TAU * fc) / sr);
-      let phL = v.phL, phR = v.phR, lpL = v.lpL, lpR = v.lpR;
+      const trem = 1 - q.trem * (0.5 + 0.5 * sin1(v.tph));
+      // Partials: block-rate envelopes (grow in, or ring and die).
+      const pg = [0, 0, 0], pinc = [0, 0, 0], ptab = [0, 0, 0];
+      for (let k = 0; k < 3; k++) {
+        const g = q['p' + (k + 1) + 'g']; if (g < 1e-3) continue;
+        const pin = q['p' + (k + 1) + 'in'], pdec = q['p' + (k + 1) + 'dec'];
+        let e = g; if (pin > 0.01) e *= 1 - Math.exp(-v.age / pin); if (pdec > 0.01) e *= Math.exp(-v.age / pdec);
+        const r = q['p' + (k + 1) + 'r'];
+        if (fr0 * r > 15000) continue;
+        pg[k] = e; pinc[k] = fr0 * r / sr; ptab[k] = q['p' + (k + 1) + 't'];
+      }
+      const subInc = fr0 * 0.5 / sr, subG = q.sub;
+      // Breath: noise through a band-pass at the note (TPT state-variable filter).
+      const bG = q.breath;
+      let ba1 = 0, ba2 = 0, ba3 = 0, bk = 1;
+      if (bG > 1e-3) {
+        const gg = Math.tan(Math.PI * Math.min(0.45 * sr, fr0 * q.breathR) / sr); bk = 1 / Math.max(0.5, q.breathQ);
+        ba1 = 1 / (1 + gg * (gg + bk)); ba2 = gg * ba1; ba3 = gg * ba2;
+      }
+      const bNorm = bk * Math.sqrt(Math.max(0.5, q.breathQ)) * 0.9;
+      const fa = q.fold * (1 + q.foldLfo * sin1(this.fph)), fk = (1 + 4 * fa) * Math.PI / 2, doFold = fa > 0.01;
+      // Sparkle: now and then a short high glint at a harmonic, panned somewhere in the field.
+      if (q.sparkle > 1e-3 && v.on && Math.random() < q.sparkle * dtb) {
+        const g = v.gr.find((x) => !x.on);
+        const R = [2, 3, 4, 5, 6, 8][(Math.random() * 6) | 0];
+        if (g && fr0 * R < 12000) Object.assign(g, { on: true, ph: 0, inc: fr0 * R / sr, t: 0, dec: q.sparkleDec * (0.6 + Math.random() * 0.8), pan: Math.random(), amp: 0.5 / Math.sqrt(R) });
+      }
+      let phL = v.phL, phR = v.phR, lpL = v.lpL, lpR = v.lpR, pp = v.pp, sub = v.sub, b1 = v.b1, b2 = v.b2;
+      const tg = q.tableG;
       for (let j = 0; j < n; j++) {
         const fr = j / n;
-        const amp = (a0 + (a1 - a0) * fr) * norm;
+        const amp = (a0 + (a1 - a0) * fr) * norm * trem;
         phL += incL; if (phL >= N) phL -= N;
         phR += incR; if (phR >= N) phR -= N;
-        lpL += (read(prev, cur, phL, fr) - lpL) * lpk;
-        lpR += (read(prev, cur, phR, fr) - lpR) * lpk;
-        L[j] += lpL * amp;
-        R[j] += lpR * amp;
+        let sl = read(prev, cur, phL, fr) * tg, sr2 = read(prev, cur, phR, fr) * tg;
+        for (let k = 0; k < 3; k++) {
+          if (pg[k] === 0) continue;
+          let ph = pp[k] + pinc[k]; if (ph >= 1) ph -= 1; pp[k] = ph;
+          const x = (ptab[k] > 0.5 ? read(prev, cur, ph * N, fr) * 2.2 : sin1(ph) * 0.35) * pg[k];
+          if (k === 1) { sl += x * 0.7; sr2 += x * 1.3; } else if (k === 2) { sl += x * 1.3; sr2 += x * 0.7; } else { sl += x; sr2 += x; }
+        }
+        if (subG > 1e-3) { sub += subInc; if (sub >= 1) sub -= 1; const x = sin1(sub) * 0.35 * subG; sl += x; sr2 += x; }
+        if (bG > 1e-3) {
+          const v3 = Math.random() * 2 - 1 - b2, v1 = ba1 * b1 + ba2 * v3, v2 = b2 + ba2 * b1 + ba3 * v3;
+          b1 = 2 * v1 - b1; b2 = 2 * v2 - b2;
+          const x = v1 * bNorm * bG; sl += x; sr2 += x;
+        }
+        if (doFold) { sl = Math.sin(sl * fk) / fk * 1.4; sr2 = Math.sin(sr2 * fk) / fk * 1.4; }
+        lpL += (sl - lpL) * lpk;
+        lpR += (sr2 - lpR) * lpk;
+        L[j] += lpL * amp * q.gain;
+        R[j] += lpR * amp * q.gain;
       }
-      v.phL = phL; v.phR = phR; v.lpL = lpL; v.lpR = lpR;
+      v.phL = phL; v.phR = phR; v.lpL = lpL; v.lpR = lpR; v.sub = sub; v.b1 = b1; v.b2 = b2;
+      for (const g of v.gr) {
+        if (!g.on) continue;
+        const gl = Math.cos(g.pan * Math.PI / 2), gr = Math.sin(g.pan * Math.PI / 2), A = g.amp * norm * q.gain * Math.min(1, v.a * 3);
+        for (let j = 0; j < n; j++) {
+          g.ph += g.inc; if (g.ph >= 1) g.ph -= 1; g.t += 1 / sr;
+          const e = (1 - Math.exp(-g.t / 0.006)) * Math.exp(-g.t / g.dec), x = sin1(g.ph) * e * A;
+          L[j] += x * gl; R[j] += x * gr;
+        }
+        if (g.t > g.dec * 7) g.on = false;
+      }
+    }
+    this.fph = (this.fph + dtb / 50) % 1; // fold sweep: ~50 s
+
+    // Vowel: three formant band-passes on the mix, wandering slowly through a-e-i-o-u.
+    if (q.vowel > 1e-3) {
+      this.vph = (this.vph + q.vowelRate * dtb) % 1;
+      const pos = (0.5 + 0.5 * sin1(this.vph)) * 3.999, vi = pos | 0, vt = pos - vi;
+      const fm = this.fm, QS = [5, 8, 10], GS = [1, 0.6, 0.35], co = [];
+      for (let k = 0; k < 3; k++) {
+        const f = VOWELS[vi][k] + (VOWELS[vi + 1][k] - VOWELS[vi][k]) * vt;
+        const gg = Math.tan(Math.PI * f / sr), kk = 1 / QS[k], a1 = 1 / (1 + gg * (gg + kk));
+        co.push([a1, gg * a1, gg * gg * a1, kk * GS[k] * 2.2]);
+      }
+      const w = q.vowel;
+      for (let j = 0; j < n; j++) {
+        for (let c = 0; c < 2; c++) {
+          const ch = c === 0 ? L : R; if (c === 1 && R === L) break;
+          const x = ch[j]; let y = 0;
+          for (let k = 0; k < 3; k++) {
+            const o = c * 6 + k * 2, cc = co[k];
+            const v3 = x - fm[o + 1], v1 = cc[0] * fm[o] + cc[1] * v3, v2 = fm[o + 1] + cc[1] * fm[o] + cc[2] * v3;
+            fm[o] = 2 * v1 - fm[o]; fm[o + 1] = 2 * v2 - fm[o + 1];
+            y += v1 * cc[3];
+          }
+          ch[j] = x * (1 - w) + y * w;
+        }
+      }
     }
 
     // DC block, then a soft knee that is perfectly clean below 0.6 and only
