@@ -47,21 +47,8 @@ a{color:var(--dim)}
 select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 8px}
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .hint{font-size:13px;color:var(--dim);margin:10px 0 0}
-#fxBtn{min-width:64px;font-weight:600}
-#fxBtn[aria-pressed=true]{background:var(--acc);color:#2a0f08;border-color:var(--acc)}
-#fx{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 76px);bottom:104px;display:none;flex-direction:column;gap:8px}
-#fx.open{display:flex}
-#progs{display:flex;gap:6px;overflow-x:auto;flex:none;padding:2px}
-#progs button{flex:none;min-height:40px;padding:0 13px;font-size:14px;background:rgba(11,42,44,.85)}
-#progs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
-#pad{position:relative;flex:1;min-height:0;border-radius:16px;border:1px solid rgba(238,243,238,.25);touch-action:none;overflow:hidden;
-  background:rgba(11,42,44,.55);background-image:linear-gradient(rgba(238,243,238,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(238,243,238,.07) 1px,transparent 1px);background-size:12.5% 12.5%;background-position:-1px -1px;backdrop-filter:blur(2px)}
-#pad.live{border-color:var(--acc)}
-#padCv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.ax{position:absolute;font-size:13px;color:var(--dim);pointer-events:none}
-#axX{left:12px;bottom:10px}#axY{left:12px;top:10px}
-#hold{position:absolute;right:10px;bottom:10px;min-height:40px;font-weight:600;background:rgba(11,42,44,.85)}
-#hold[aria-pressed=true]{background:var(--acc);color:#2a0f08;border-color:var(--acc)}
+#fx{top:calc(env(safe-area-inset-top) + 76px);bottom:104px}
+:root{--fx-bg:rgba(11,42,44,.55);--fx-grid:rgba(238,243,238,.07);--fx-edge:rgba(238,243,238,.25);--fx-chip:rgba(11,42,44,.85);--on-acc:#2a0f08}
 #tune{width:44px;padding:0;display:grid;place-items:center}
 @media(max-width:440px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 12px}.btns #tune{padding:0}#mute{min-width:76px}}
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}
@@ -71,18 +58,11 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Drift instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Drift <small>scanned synthesis v0.4</small></div>
-  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="fxBtn" type="button" aria-pressed="false" aria-controls="fx">FX</button><button id="tune" type="button" aria-controls="sheet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
+  <div class="name">Drift <small>scanned synthesis v0.5</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="fxBtn" type="button" aria-controls="fx">FX</button><button id="tune" type="button" aria-controls="sheet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
 </div>
 
-<section id="fx" aria-label="Effects pad">
-  <div id="progs" role="group" aria-label="Effect"></div>
-  <div id="pad" role="application" aria-label="Effects pad: touch and move to play the effect">
-    <canvas id="padCv"></canvas>
-    <span class="ax" id="axY"></span><span class="ax" id="axX"></span>
-    <button id="hold" type="button" aria-pressed="false">Hold</button>
-  </div>
-</section>
+<section id="fx"></section>
 
 <section id="sheet" aria-label="Sound settings">
   <h2>Settings <button id="close" type="button">Done</button></h2>

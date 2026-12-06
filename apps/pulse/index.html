@@ -31,6 +31,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #stop{min-width:72px;font-weight:600}
 #tune{width:44px;padding:0;display:grid;place-items:center}
 #stop.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:root{--fx-bg:rgba(241,233,218,.6);--fx-grid:rgba(27,26,23,.08);--fx-edge:rgba(27,26,23,.3);--fx-chip:rgba(241,233,218,.9);--on-acc:#fff}
+#fx{top:calc(env(safe-area-inset-top) + 76px);bottom:194px}
+.sheet{z-index:10}
 @media(max-width:420px){.name small{display:none}.btns{gap:6px}.btns button{padding:0 11px}.btns #tune{padding:0}#mute{min-width:72px}#stop{min-width:62px}}
 @media(max-width:370px){.name{display:none}}
 .sheet{position:fixed;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(27,26,23,.12)}
@@ -98,9 +101,11 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v1.1</small></div>
-  <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
+  <div class="name">Pulse <small>entrained rhythm v1.2</small></div>
+  <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="fxBtn" type="button" aria-controls="fx">FX</button><button id="tune" type="button" aria-controls="sheet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
 </div>
+
+<section id="fx"></section>
 
 <section id="mix" class="sheet wide" aria-label="Mixer">
   <h2>Mix <button id="mixClose" type="button">Done</button></h2>

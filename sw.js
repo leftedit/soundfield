@@ -1,9 +1,9 @@
 // Offline support: pre-caches the app shell; serves network-first so updates show immediately.
-const CACHE = 'soundfield-v0.14';
+const CACHE = 'soundfield-v0.15';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon.svg',
   './packages/core-audio/engine.js', './packages/core-audio/scales.js', './packages/gesture/gesture.js',
-  './apps/drift/index.html', './apps/drift/drift.js', './apps/drift/drift.worklet.js', './packages/core-audio/limiter.worklet.js', './packages/core-audio/fxpad.worklet.js',
+  './apps/drift/index.html', './apps/drift/drift.js', './apps/drift/drift.worklet.js', './packages/core-audio/limiter.worklet.js', './packages/core-audio/fxpad.worklet.js', './packages/core-audio/fxpad.js',
   './apps/pulse/index.html', './apps/pulse/pulse.js', './apps/pulse/pulse.worklet.js',
   './apps/lab/index.html', './apps/lab/lab.js', './apps/lab/recorder.worklet.js',
 ];

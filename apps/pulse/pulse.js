@@ -1,5 +1,6 @@
 import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
+import { createFxPad } from '../../packages/core-audio/fxpad.js';
 
 {
   const TAU = Math.PI * 2;
@@ -84,6 +85,11 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   $('#tune').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); haptic(10); });
+
+  // ---------- FX pad ----------
+  // Delay and Loop lock to the tempo.
+  const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'pulse.fx', haptic, colour: [232, 67, 46], beat: () => 60 / S.bpm });
+  $('#fxBtn').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.remove('open'); });
 
   // ---------- audio ----------
   let ctx = null, node = null, master = null, dry = null, wet = null;
@@ -356,8 +362,10 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       master = await createMaster(ctx, { ceilingDb: -1 });
       const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 1.6, 3) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);
-      node.connect(dry).connect(master.input);
-      node.connect(conv).connect(wet).connect(master.input);
+      const fx = await fxPad.attach(ctx, addWorklet);
+      node.connect(dry).connect(fx);
+      node.connect(conv).connect(wet).connect(fx);
+      fx.connect(master.input);
       node.port.onmessage = (e) => { if (e.data.type === 'state') st = e.data; };
       apply();
       autoSuspend(ctx);
@@ -586,6 +594,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     });
     drawMeter();
     if (mixOpen) drawMeters();
+    fxPad.draw();
     requestAnimationFrame(frame);
   }
   let meterPeak = 0;

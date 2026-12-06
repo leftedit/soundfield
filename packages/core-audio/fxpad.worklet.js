@@ -14,6 +14,10 @@
 
 const TAU = Math.PI * 2;
 const MAXD = 2.5; // seconds of delay / loop memory
+// With a tempo (beat > 0), Delay and Loop lengths snap to these fractions of a beat (same lists in fxpad.js).
+const DELAY_DIVS = [1 / 16, 1 / 8, 3 / 16, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 2 / 3, 3 / 4, 1];
+const LOOP_DIVS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1];
+const pick = (divs, x) => divs[Math.min(divs.length - 1, Math.floor(x * divs.length))];
 
 class FxPad extends AudioWorkletProcessor {
   constructor() {
@@ -33,6 +37,7 @@ class FxPad extends AudioWorkletProcessor {
     this.sh = [0, 0]; this.shc = 0;
     this.rph = 0;
     this.blocks = 0;
+    this.beat = 0; // seconds per beat when synced to a tempo
     this.port.onmessage = (e) => this.onMsg(e.data);
   }
 
@@ -45,6 +50,7 @@ class FxPad extends AudioWorkletProcessor {
       this.touch = !!m.touch;
     }
     if (m.hold != null) this.hold = !!m.hold;
+    if (m.beat != null) this.beat = m.beat;
   }
   reset() {
     this.bufL.fill(0); this.bufR.fill(0);
@@ -90,7 +96,8 @@ class FxPad extends AudioWorkletProcessor {
         }
       } else if (prog === 'delay') {
         insert = false;
-        const target = 0.03 * Math.pow(2, x * 5.3) * sr; // 30 ms … 1.2 s
+        const target = this.beat > 0 ? Math.min(MAXD - 0.05, pick(DELAY_DIVS, x) * this.beat) * sr
+          : 0.03 * Math.pow(2, x * 5.3) * sr; // 30 ms … 1.2 s
         this.dt += (target - this.dt) * 0.0004; // slow glide: moving the finger bends the echoes like tape
         const fb = y * 0.93;
         const rl = this.read(this.bufL, this.dt), rr = this.read(this.bufR, this.dt);
@@ -100,7 +107,8 @@ class FxPad extends AudioWorkletProcessor {
         this.bufR[this.w] = Math.tanh(dr * e * 0.5 + this.dlp[0] * fb);
         wl = rl; wr = rr;
       } else if (prog === 'loop') {
-        const len = Math.max(64, 0.025 * Math.pow(2, x * 5.3) * sr); // 25 ms … 1 s
+        const len = Math.max(64, this.beat > 0 ? Math.min(MAXD - 0.05, pick(LOOP_DIVS, x) * this.beat) * sr
+          : 0.025 * Math.pow(2, x * 5.3) * sr); // 25 ms … 1 s
         const rate = Math.pow(2, (y - 0.5) * 2); // ½× … 2×
         this.lph += rate; if (this.lph >= len) this.lph -= len;
         // two readers half a loop apart, each with a smooth window, so the loop never clicks
