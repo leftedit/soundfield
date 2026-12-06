@@ -50,3 +50,28 @@ for (const prog of PROGS) {
   const cpu = run(prog, 2000, (f, b) => { if (b === 1) f.onMsg({ touch: true }); }, pink).usPerBlock;
   console.log(prog.padEnd(8), pts.map((p, i) => `${p.join(',')}:${lv[i] >= 0 ? '+' : ''}${lv[i].toFixed(1)}`).join('  ').padEnd(78), `peak ${worst.bad ? 'NaN' : worst.peak.toFixed(2)}@${worst.x},${worst.y}`, ` ${cpu.toFixed(1)}µs/block`);
 }
+
+// Verb: a 300 ms strike then release. Measure how long the sound keeps ringing (RMS per 250 ms after
+// release), the worst click, and whether the reverb stays stable when held at the most extreme corner.
+console.log('\nVerb tail after a 300 ms strike (dB below input, per 250 ms after release); click; peak over 20 s held at 1,1');
+const burst = (n) => (n < sr * 2.5 ? pink() : 0); // input stops 2.5 s in, so the tail is the reverb alone
+for (const prog of PROGS) {
+  const f = new C(); f.onMsg({ prog, x: 0.7, y: 0.6, verb: true });
+  const iL = new Float32Array(B), oL = new Float32Array(B), oR = new Float32Array(B);
+  const rel = Math.round(sr * 2.2 / B), on = rel - Math.round(sr * 0.3 / B);
+  const bins = new Array(12).fill(0); let prev = null, maxStep = 0, bad = false, n = 0;
+  for (let b = 0; b < rel + Math.round(sr * 3 / B); b++) {
+    if (b === on) f.onMsg({ touch: true }); if (b === rel) f.onMsg({ touch: false });
+    for (let i = 0; i < B; i++, n++) iL[i] = burst(n);
+    f.process([[iL, iL]], [[oL, oR]]);
+    for (let i = 0; i < B; i++) {
+      const v = oL[i]; if (!Number.isFinite(v)) bad = true;
+      if (prev !== null && b > 40) maxStep = Math.max(maxStep, Math.abs(v - prev)); prev = v;
+      const k = Math.floor((n - sr * 2.5) / (sr * 0.25)); if (k >= 0 && k < 12) bins[k] += v * v;
+    }
+  }
+  const db = bins.map((e) => (10 * Math.log10(e / (sr * 0.25) / 0.0121 + 1e-12)).toFixed(0));
+  const g = new C(); g.onMsg({ prog, x: 1, y: 1, verb: true, touch: true }); let peak = 0;
+  for (let b = 0; b < sr * 20 / B; b++) { for (let i = 0; i < B; i++) iL[i] = pink(); g.process([[iL, iL]], [[oL, oR]]); for (let i = 0; i < B; i++) { if (!Number.isFinite(oL[i])) bad = true; peak = Math.max(peak, Math.abs(oL[i])); } }
+  console.log(prog.padEnd(8), db.join(' ').padEnd(52), bad ? 'NaN!' : `step ${maxStep.toFixed(3)}  peak ${peak.toFixed(2)}`);
+}

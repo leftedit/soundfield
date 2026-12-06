@@ -33,6 +33,12 @@ class FxPad extends AudioWorkletProcessor {
     this.f = [{ ic1: 0, ic2: 0 }, { ic1: 0, ic2: 0 }];
     this.dA = 0.3 * sr; this.dB = 0; this.xg = -1; this.dlp = [0, 0]; // delay taps; xg = cross-fade progress (-1 idle)
     this.fbr = 1; // feedback ramps in after a switch, so the first echoes arrive gently
+    // Verb: a send from the effect into a reverb, so a struck effect rings out instead of stopping dead.
+    // A 4-line feedback delay network (Householder mix) with two input diffusers and damping.
+    this.verb = false; this.vg = 0; this.rvLive = 0; this.rvHp = 0; this.rvHa = 1 - Math.exp(-TAU * 220 / sr);
+    const L = [1931, 2269, 2647, 3001].map((d) => Math.round(d * sr / 48000)), T60 = 4.2;
+    this.rv = L.map((len) => ({ b: new Float32Array(len), i: 0, len, g: Math.pow(10, -3 * len / (sr * T60)), lp: 0 }));
+    this.ap = [Math.round(142 * sr / 48000), Math.round(379 * sr / 48000), Math.round(107 * sr / 48000)].map((len) => ({ b: new Float32Array(len), i: 0, len }));
     this.sg = 1; this.nextProg = null; // switching effects fades out, swaps, fades back in
     this.frozen = false; this.cap = 0; this.lph = 0;
     // Loop players: normally one; a second overlaps briefly while the loop length changes.
@@ -58,6 +64,7 @@ class FxPad extends AudioWorkletProcessor {
     if (m.hold != null) this.hold = !!m.hold;
     if (m.beat != null) this.beat = m.beat;
     if (m.wet != null) this.wet = Math.max(0, Math.min(1, m.wet));
+    if (m.verb != null) this.verb = !!m.verb;
   }
   reset() {
     this.bufL.fill(0); this.bufR.fill(0); this.fbr = 0;
@@ -221,12 +228,39 @@ class FxPad extends AudioWorkletProcessor {
       this.sg += sgDir; if (this.sg > 1) this.sg = 1; else if (this.sg < 0) this.sg = 0;
       const sg = this.sg * this.sg * (3 - 2 * this.sg);
       oL[j] = dl + (ol - dl) * sg; oR[j] = dr + (or - dr) * sg;
+      // Reverb send: what the effect is making right now (it fades as the effect lets go), plus any
+      // echoes. The reverb's own tail is never cut: switching effects or releasing leaves it to decay.
+      this.vg += ((this.verb ? 1 : 0) - this.vg) * this.em;
+      if (this.vg > 1e-4 || this.rvLive > 0) {
+        const send = this.vg * sg * (insert || prog === 'flanger' ? e : 1);
+        const [rl2, rr2] = this.reverb((wl + wr) * 0.5 * send);
+        oL[j] += rl2; oR[j] += rr2;
+      }
     }
+    this.rvLive = this.rvLive > 0 ? this.rvLive - n : 0;
     if (++this.blocks % 4 === 0) this.port.postMessage({ eng: this.eng });
     return true;
   }
 
   // Linear-interpolated read `back` samples behind the write head (or behind `from`).
+  // One sample of reverb from a mono send; returns stereo [l, r] in this.rvo (no allocation).
+  reverb(x) {
+    if (x > 1e-6 || x < -1e-6) this.rvLive = sampleRate * 6; // keep running until the tail has died away
+    this.rvHp += (x - this.rvHp) * this.rvHa; x -= this.rvHp; // keep the low end out, so kicks and bass don't turn to boom
+    for (const a of this.ap) { // diffusers: smear the input into a dense wash
+      const d = a.b[a.i], y = d - 0.6 * x; a.b[a.i] = x + 0.6 * y; a.i = a.i + 1 >= a.len ? 0 : a.i + 1; x = y;
+    }
+    const rv = this.rv;
+    let m = 0;
+    for (let k = 0; k < 4; k++) { const l = rv[k]; const o = l.b[l.i]; l.lp += (o - l.lp) * 0.42; m += l.lp; } // damping: highs die first
+    m *= 0.5;
+    for (let k = 0; k < 4; k++) { const l = rv[k]; l.b[l.i] = x + (l.lp - m) * l.g; l.i = l.i + 1 >= l.len ? 0 : l.i + 1; }
+    const o = this.rvo || (this.rvo = [0, 0]);
+    o[0] = (rv[0].lp + 0.7 * rv[2].lp - 0.3 * rv[1].lp) * 0.45;
+    o[1] = (rv[1].lp + 0.7 * rv[3].lp - 0.3 * rv[2].lp) * 0.45;
+    return o;
+  }
+
   read(b, back, from = this.w) {
     let p = from - back; while (p < 0) p += this.size;
     if (p >= this.size) p -= this.size; // rounding can land exactly on the end

@@ -55,8 +55,8 @@ export function createFxPad({ button, mount, storageKey, colour = [232, 67, 46],
   if (!document.getElementById('fxpad-css')) {
     const st = document.createElement('style'); st.id = 'fxpad-css'; st.textContent = CSS; document.head.appendChild(st);
   }
-  let prog = 'lpf', elastic = false;
-  try { const o = JSON.parse(localStorage.getItem(storageKey) || '{}'); prog = o.prog || prog; elastic = !!o.elastic; } catch {}
+  let prog = 'lpf', elastic = false, verb = false;
+  try { const o = JSON.parse(localStorage.getItem(storageKey) || '{}'); prog = o.prog || prog; elastic = !!o.elastic; verb = !!o.verb; } catch {}
   if (!FX.some((f) => f[0] === prog)) prog = 'lpf';
 
   button.setAttribute('aria-pressed', 'false');
@@ -65,12 +65,12 @@ export function createFxPad({ button, mount, storageKey, colour = [232, 67, 46],
   mount.innerHTML = `<div class="progs" role="group" aria-label="Effect">${FX.map(([id, name]) => `<button type="button" data-p="${id}" aria-pressed="false">${name}</button>`).join('')}</div>
     <div class="pad" role="application" aria-label="Effects pad: touch and move to play the effect"><canvas></canvas>
     <span class="ax axY"></span><span class="ax axX"></span>
-    <div class="tools"><button class="elastic" type="button" aria-pressed="false" title="On release, glide back to the bottom-left corner">Elastic</button><button class="hold" type="button" aria-pressed="false" title="Keep the effect on after you let go">Hold</button></div></div>`;
-  const pad = mount.querySelector('.pad'), cv = mount.querySelector('canvas'), g = cv.getContext('2d'), holdBtn = mount.querySelector('.hold'), elBtn = mount.querySelector('.elastic');
+    <div class="tools"><button class="verb" type="button" aria-pressed="false" title="Send the effect into a reverb so it rings out when you let go">Verb</button><button class="elastic" type="button" aria-pressed="false" title="On release, glide back to the bottom-left corner">Elastic</button><button class="hold" type="button" aria-pressed="false" title="Keep the effect on after you let go">Hold</button></div></div>`;
+  const pad = mount.querySelector('.pad'), cv = mount.querySelector('canvas'), g = cv.getContext('2d'), holdBtn = mount.querySelector('.hold'), elBtn = mount.querySelector('.elastic'), vbBtn = mount.querySelector('.verb');
 
   let node = null, eng = 0, hold = false, ptr = null, xy = null, lastBeat = -1;
   let ret = null; // elastic return in progress: { vx, vy, t }
-  const store = () => { try { localStorage.setItem(storageKey, JSON.stringify({ prog, elastic })); } catch {} };
+  const store = () => { try { localStorage.setItem(storageKey, JSON.stringify({ prog, elastic, verb })); } catch {} };
   const trail = [];
   const send = (m) => node?.port.postMessage(m);
   const [cr, cg, cb] = colour;
@@ -95,6 +95,10 @@ export function createFxPad({ button, mount, storageKey, colour = [232, 67, 46],
   elBtn.addEventListener('click', () => { setElastic(!elastic); });
   elBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   setElastic(elastic);
+  function setVerb(on) { verb = on; vbBtn.setAttribute('aria-pressed', String(on)); store(); send({ verb: on }); }
+  vbBtn.addEventListener('click', () => { setVerb(!verb); });
+  vbBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  setVerb(verb);
 
   function size() {
     const r = pad.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
@@ -152,7 +156,7 @@ export function createFxPad({ button, mount, storageKey, colour = [232, 67, 46],
     await addWorklet(ctx, new URL('./fxpad.worklet.js', import.meta.url).href);
     node = new AudioWorkletNode(ctx, 'fxpad', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
     node.port.onmessage = (e) => { eng = e.data.eng; };
-    send({ prog, hold, beat: beat ? beat() : 0 });
+    send({ prog, hold, verb, beat: beat ? beat() : 0 });
     return node;
   }
 
