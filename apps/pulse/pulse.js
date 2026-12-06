@@ -89,22 +89,29 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   let bodies = [], muted = [], solo = [];
   let st = null; // latest engine state
 
-  // Every sound the engine can make: name, calibrated natural level, and how it is pitched
+  // Every sound the engine can make: name, natural level, and how it is pitched
+  // `base` puts every sound at the same short-term loudness (measured: loudest 50 ms and
+  // 400 ms windows), trimmed for bright noise (sounds louder) and boosted for deep sounds
+  // (phone speakers barely reproduce bass). 0 dB on a fader = this level.
   // (a fixed frequency, or a scale degree in an octave so it follows the key).
   const VOICES = {
-    thump: { label: 'Thump', base: 0.9, freq: 46 },
-    bowl: { label: 'Singing bowl', base: 0.32, oct: 3 },
-    drop: { label: 'Water drop', base: 0.22, oct: 5 },
-    brush: { label: 'Brush', base: 0.16 },
-    bell: { label: 'Bell', base: 0.28, oct: 4 },
-    tom: { label: 'Tom', base: 0.6, oct: 2 },
+    thump: { label: 'Thump', base: 0.64, freq: 46 },
+    bowl: { label: 'Singing bowl', base: 0.4, oct: 3 },
+    drop: { label: 'Water drop', base: 0.26, oct: 5 },
+    brush: { label: 'Brush', base: 0.74 },
+    tine: { label: 'Kalimba tine', base: 0.14, oct: 4 },
+    breath: { label: 'Breath', base: 0.99 },
+    rim: { label: 'Soft rim', base: 0.72, freq: 1500 },
+    drone: { label: 'Low drone', base: 0.62, oct: 2 },
+    bell: { label: 'Bell', base: 0.21, oct: 4 },
+    tom: { label: 'Tom', base: 0.27, oct: 2 },
     wood: { label: 'Woodblock', base: 0.35, freq: 800 },
-    kick: { label: 'Kick', base: 1, freq: 52 },
-    clap: { label: 'Clap', base: 0.55 },
-    hat: { label: 'Hi-hat', base: 0.32 },
-    shaker: { label: 'Shaker', base: 0.2 },
+    kick: { label: 'Kick', base: 0.72, freq: 52 },
+    clap: { label: 'Clap', base: 0.76 },
+    hat: { label: 'Hi-hat', base: 0.45 },
+    shaker: { label: 'Shaker', base: 0.45 },
   };
-  const GROUPS = [['Soft', ['thump', 'bowl', 'drop', 'brush']], ['Pitched', ['bell', 'tom', 'wood']], ['Bright', ['kick', 'clap', 'hat', 'shaker']]];
+  const GROUPS = [['Soft', ['thump', 'bowl', 'drop', 'brush', 'tine', 'breath', 'rim', 'drone']], ['Pitched', ['bell', 'tom', 'wood']], ['Bright', ['kick', 'clap', 'hat', 'shaker']]];
   const MIN_DB = -40; // fader bottom = silent
   const dbToGain = (db) => (db <= MIN_DB ? 0 : Math.pow(10, db / 20));
   const bodyGain = (b) => (VOICES[b.voice]?.base ?? 0.5) * dbToGain(b.db);
@@ -125,10 +132,12 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     const mix = mixFor(S.preset);
     bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b, i) => {
       const x = { ...b, deg: b.deg ?? (i * 2) % 5 };
-      x.db = +(20 * Math.log10(b.gain / (VOICES[b.voice]?.base ?? b.gain))).toFixed(1);
+      x.db = Math.min(12, +(20 * Math.log10(b.gain / (VOICES[b.voice]?.base ?? b.gain))).toFixed(1));
       const o = mix[i];
       if (o?.voice && o.voice !== b.voice) { x.voice = o.voice; delete x.freq; delete x.oct; }
       if (o?.db != null) x.db = o.db;
+      if (o?.r != null) x.r = o.r;
+      if (o?.pan != null) x.pan = o.pan;
       return x;
     });
     muted = bodies.map((_, i) => !!mix[i]?.muted);
@@ -141,6 +150,11 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   function retune() { bodies.forEach((b, i) => { if (!b.freq && !VOICES[b.voice]?.freq) node?.port.postMessage({ type: 'freq', i, freq: freqOf(b) }); }); }
 
   // ---------- mixer ----------
+  // Speed = strikes per beat.
+  const SPEEDS = [[0.125, '⅛'], [0.2, '⅕'], [0.25, '¼'], [1 / 3, '⅓'], [0.375, '⅜'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾'], [1, '1'],
+    [1.25, '1¼'], [4 / 3, '1⅓'], [1.5, '1½'], [2, '2'], [3, '3'], [4, '4']];
+  const nearestSpeed = (r) => SPEEDS.reduce((a, b) => (Math.abs(b[0] - r) < Math.abs(a[0] - r) ? b : a));
+  const fmtPan = (p) => (Math.abs(p) < 0.03 ? 'C' : (p < 0 ? 'L ' : 'R ') + Math.round(Math.abs(p) * 100));
   const fmtDb = (db) => (db <= MIN_DB ? '−∞ dB' : (db > 0 ? '+' : '') + db.toFixed(1) + ' dB');
   function renderMixer() {
     const opts = GROUPS.map(([g, list]) => `<optgroup label="${g}">${list.map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('')}</optgroup>`).join('');
@@ -150,11 +164,24 @@ import { Gestures } from '../../packages/gesture/gesture.js';
           <select id="v${i}" aria-label="Circle ${i + 1} sound">${opts}</select>
           <button class="tog m" id="m${i}" type="button" aria-label="Mute circle ${i + 1}" aria-pressed="false">M</button>
           <button class="tog s" id="so${i}" type="button" aria-label="Solo circle ${i + 1}" aria-pressed="false">S</button></div>
-        <div class="lvl"><span></span><input id="l${i}" type="range" min="${MIN_DB}" max="6" step="0.5" aria-label="Circle ${i + 1} level"><output id="lo${i}"></output></div>
+        <div class="lvl"><span></span><input id="l${i}" type="range" min="${MIN_DB}" max="12" step="0.5" aria-label="Circle ${i + 1} level"><output id="lo${i}"></output></div>
+        <div class="sp"><span></span><label class="spd">Speed <select id="r${i}" aria-label="Circle ${i + 1} speed">${SPEEDS.map(([r, l], k) => `<option value="${k}">×${l}</option>`).join('')}</select></label><span class="spd">Pan</span><input id="p${i}" type="range" min="-1" max="1" step="0.05" aria-label="Circle ${i + 1} pan"><output id="po${i}"></output></div>
       </div>`).join('');
     bodies.forEach((b, i) => {
       $('#v' + i).value = b.voice;
       $('#l' + i).value = b.db;
+      $('#r' + i).value = String(SPEEDS.indexOf(nearestSpeed(b.r)));
+      $('#p' + i).value = b.pan || 0;
+      $('#r' + i).addEventListener('change', (e) => {
+        b.r = SPEEDS[+e.target.value][0];
+        node?.port.postMessage({ type: 'rate', i, r: b.r });
+        remember(i, 'r', b.r); haptic(6);
+      });
+      $('#p' + i).addEventListener('input', (e) => {
+        b.pan = +e.target.value;
+        node?.port.postMessage({ type: 'pan', i, pan: b.pan });
+        remember(i, 'pan', b.pan); syncMixer();
+      });
       $('#v' + i).addEventListener('change', (e) => {
         b.voice = e.target.value; delete b.freq; delete b.oct;
         node?.port.postMessage({ type: 'voice', i, voice: b.voice, freq: freqOf(b), gain: bodyGain(b) });
@@ -177,6 +204,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       $('#so' + i).setAttribute('aria-pressed', String(solo[i]));
       $('#ch' + i).classList.toggle('off', !audible(i));
       $('#lo' + i).textContent = fmtDb(b.db);
+      $('#po' + i).textContent = fmtPan(b.pan || 0);
     });
   }
   $('#mixBtn').addEventListener('click', () => { $('#sheet').classList.remove('open'); $('#mix').classList.toggle('open'); });

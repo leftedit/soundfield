@@ -18,6 +18,10 @@ const VOICES = {
   bowl:   { kind: 'modal', ratios: [1, 2.71, 5.15, 8.4], decs: [4, 2.5, 1.4, 0.8], amps: [1, 0.5, 0.25, 0.12], noise: 0, soft: 0.006 },
   drop:   { kind: 'drop', rise: 0.7, riseT: 0.018, dec: 0.22 },
   brush:  { kind: 'noise', mode: 'bp', fc: 2800, q: 0.7, dec: 0.14, att: 0.035 },
+  tine:   { kind: 'modal', ratios: [1, 5.95, 9.8], decs: [1.6, 0.25, 0.08], amps: [1, 0.35, 0.15], noise: 0.0015 }, // kalimba
+  breath: { kind: 'noise', mode: 'bp', fc: 900, q: 0.9, dec: 0.45, att: 0.14 },
+  rim:    { kind: 'modal', ratios: [1, 2.3, 3.9], decs: [0.035, 0.022, 0.015], amps: [1, 0.5, 0.3], noise: 0.0008, soft: 0.0015 },
+  drone:  { kind: 'drone', rise: 1.2, fall: 3.5, hold: 0.8 },
   // Brighter, punchier voices.
   kick:   { kind: 'kick', dec: 0.32, sweep: 2.5, sweepT: 0.025, click: 0.25 },
   tom:    { kind: 'modal', ratios: [1, 1.59, 2.14, 2.3], decs: [0.45, 0.25, 0.18, 0.15], amps: [1, 0.5, 0.3, 0.2], noise: 0.004 },
@@ -41,6 +45,7 @@ class Body {
     const m = this.v.ratios ? this.v.ratios.length : 0;
     this.y1 = new Float64Array(m); this.y2 = new Float64Array(m);
     this.ic1 = 0; this.ic2 = 0;
+    this.lvl = 0; this.dp1 = 0; this.dp2 = 0; this.dp3 = 0; this.dlp = 0;
     this.coef();
   }
   coef() {
@@ -62,7 +67,7 @@ class Body {
 
   // Render this voice into L/R from sample `start`, triggering at `trig` (-1 = no trigger).
   render(L, R, n, trig) {
-    if (trig < 0 && this.t > sampleRate * 3) return;
+    if (trig < 0 && this.t > sampleRate * 3 && (this.v.kind !== 'drone' || this.lvl < 1e-5)) return;
     const v = this.v, sr = sampleRate;
     const gl = this.gain * Math.sqrt(0.5 * (1 - this.pan)), gr = this.gain * Math.sqrt(0.5 * (1 + this.pan));
     for (let j = 0; j < n; j++) {
@@ -74,6 +79,14 @@ class Body {
         this.kph += f / sr; if (this.kph > 1) this.kph -= 1;
         s = Math.sin(TAU * this.kph) * Math.exp(-t / (v.dec * sr)) * a * Math.min(1, t / (0.002 * sr));
         if (v.click && t < sr * 0.004) s += (Math.random() * 2 - 1) * Math.exp(-t / (0.0015 * sr)) * v.click * a;
+      } else if (v.kind === 'drone') {
+        // Swelling drone: each strike swells the level up (no restart click), then it fades slowly.
+        const tgt = t < v.hold * sr ? a : 0;
+        this.lvl += (tgt - this.lvl) * (1 - Math.exp(-1 / ((tgt > this.lvl ? v.rise : v.fall) * sr)));
+        const f = this.freq;
+        this.dp1 += f / sr; this.dp2 += f * 1.0035 / sr; this.dp3 += f * 2.0 / sr;
+        if (this.dp1 > 1) this.dp1 -= 1; if (this.dp2 > 1) this.dp2 -= 1; if (this.dp3 > 1) this.dp3 -= 1;
+        s = (Math.sin(TAU * this.dp1) + 0.8 * Math.sin(TAU * this.dp2) + 0.25 * Math.sin(TAU * this.dp3)) * 0.5 * this.lvl;
       } else if (v.kind === 'drop') {
         // Water drop: a sine that glides upward as it fades.
         const f = this.freq * (1 + v.rise * (1 - Math.exp(-t / (v.riseT * sr))));
@@ -149,6 +162,8 @@ class PulseProcessor extends AudioWorkletProcessor {
       case 'mute': if (b) b.muted = !!m.muted; break;
       case 'freq': if (b) { b.freq = m.freq; b.coef(); } break;
       case 'gain': if (b) b.gain = m.gain; break;
+      case 'pan': if (b) b.pan = m.pan; break;
+      case 'rate': if (b) b.r = m.r; break;
       case 'voice': if (b) { b.freq = m.freq || b.freq; b.gain = m.gain ?? b.gain; b.setVoice(m.voice); } break;
       case 'hold': {
         if (!b) break;

@@ -41,6 +41,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .ch .tog[aria-pressed=true].m{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .ch .tog[aria-pressed=true].s{background:#f2c230;border-color:#c99a10}
 .ch .lvl{display:grid;grid-template-columns:28px minmax(0,1fr) 4.4em;gap:8px;align-items:center}
+.ch .sp{display:grid;grid-template-columns:28px auto auto minmax(0,1fr) 4.4em;gap:8px;align-items:center}
+.ch .spd{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ch .spd select{width:auto;min-width:4.6em}
 .ch output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
 .ch.off{opacity:.55}
 a{color:var(--dim)}
@@ -66,14 +69,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v0.3</small></div>
+  <div class="name">Pulse <small>entrained rhythm v0.4</small></div>
   <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
 </div>
 
 <section id="mix" class="sheet" aria-label="Mixer">
   <h2>Mix <button id="mixClose" type="button">Done</button></h2>
   <div id="channels"></div>
-  <p class="hint">Levels are in dB relative to each sound's natural level. Mix settings are kept separately for each pattern. <button id="mixReset" type="button">Reset this mix</button></p>
+  <p class="hint">Speed is strikes per beat: ×1 strikes on every beat, ×½ every other beat, ×2 twice a beat. The slider beside it pans left and right. Levels are in dB relative to each sound's natural level. Mix settings are kept separately for each pattern. <button id="mixReset" type="button">Reset this mix</button></p>
 </section>
 
 <section id="sheet" class="sheet" aria-label="Rhythm settings">
