@@ -44,6 +44,14 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .hint{font-size:13px;color:var(--dim);margin:10px 0 0}
 #fx{top:calc(env(safe-area-inset-top) + 76px);bottom:104px}
+body.chords #fx{bottom:158px}
+#chordBar{position:fixed;left:10px;right:10px;bottom:100px;height:46px;display:none;align-items:center;gap:8px}
+body.chords #chordBar{display:flex}
+#chordBar select{min-height:42px;font-size:15px;flex:0 1 150px}
+#auto{min-height:42px;padding:0 14px;font-weight:600}
+#auto[aria-pressed=true]{background:var(--acc);color:#2a0f08;border-color:var(--acc)}
+#chordBar .every{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
+#chordBar .every output{font-size:13px;color:var(--dim);width:3em;text-align:right;font-variant-numeric:tabular-nums}
 :root{--fx-bg:rgba(11,42,44,.55);--fx-grid:rgba(238,243,238,.07);--fx-edge:rgba(238,243,238,.25);--fx-chip:rgba(11,42,44,.85);--on-acc:#2a0f08}
 @media(max-width:400px){.name small{display:none}}
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}
@@ -53,11 +61,17 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Drift instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Drift <small>scanned synthesis v1.0</small></div>
-  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
+  <div class="name">Drift <small>scanned synthesis v1.1</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="chordsBtn" type="button" aria-pressed="false"></button><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
 </div>
 
 <section id="fx"></section>
+
+<div id="chordBar" aria-label="Chord progression">
+  <select id="prog" aria-label="Progression"></select>
+  <button id="auto" type="button" aria-pressed="true" title="Step through the chords on its own">Auto</button>
+  <label class="every"><input id="every" type="range" min="2" max="30" step="1" aria-label="Seconds per chord"><output id="everyOut"></output></label>
+</div>
 
 <section id="sheet" aria-label="Sound settings">
   <h2>Settings <button id="close" type="button">Done</button></h2>
@@ -68,6 +82,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
   </div>
   <div id="sliders"></div>
   <div class="row"><label for="tilt">Tilt leans</label><input id="tilt" type="checkbox" style="width:24px;height:24px;accent-color:var(--acc)"><output></output></div>
+  <p class="hint">The chords button turns the note row into chord pads for a progression in the chosen key and octave. Tap a chord or slide along the row to change chord; Auto moves on by itself every few seconds (set with the slider). Notes glide smoothly from chord to chord.</p>
   <p class="hint">FX opens an effects pad over the loop: pick an effect, then touch and move on the pad. It acts while your finger is down; Hold keeps it on. The notes stay playable underneath.</p>
   <p class="hint">Turning tilt on takes the angle you are holding the phone at as level. Mute (or the M key) silences everything instantly.</p>
   <p class="hint">Contact size shapes the pull: a broad thumb gives a soft, round pull and a fingertip a sharp kink. Pinching with two fingers tightens the loop.</p>

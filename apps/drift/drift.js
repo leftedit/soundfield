@@ -1,5 +1,5 @@
 import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoSuspend, haptic, registerOffline } from '../../packages/core-audio/engine.js';
-import { NOTE_NAMES, SCALES, scaleNotes } from '../../packages/core-audio/scales.js';
+import { NOTE_NAMES, SCALES, scaleNotes, midiToHz } from '../../packages/core-audio/scales.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
@@ -20,7 +20,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
     { id: 'tiltAmt', label: 'Tilt amount', min: 0, max: 1, def: 0.5 },
   ];
-  const DEF = { key: 2, scale: 'Pentatonic major', oct: 2, tilt: true };
+  const DEF = { key: 2, scale: 'Pentatonic major', oct: 2, tilt: true, chords: false, prog: 'Float', auto: true, every: 8 };
   for (const s of SLIDERS) DEF[s.id] = s.def;
   let S = { ...DEF };
   try { Object.assign(S, JSON.parse(localStorage.getItem('drift.v0') || '{}')); } catch {}
@@ -63,7 +63,9 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   $('#calm').addEventListener('click', () => node?.port.postMessage({ type: 'reset' }));
 
   // ---------- top bar ----------
-  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings');
+  iconBtn($('#mute'), 'sound', 'Mute'); iconBtn($('#chordsBtn'), 'chords', 'Chord progressions'); iconBtn($('#fxBtn'), 'fx', 'Effects pad');
+  $('#chordsBtn').addEventListener('click', () => setChordMode(!S.chords));
+  $('#chordsBtn').setAttribute('aria-pressed', String(!!S.chords)); document.body.classList.toggle('chords', !!S.chords); iconBtn($('#tune'), 'settings', 'Settings');
   linkPanel($('#tune'), $('#sheet'));
 
   // ---------- FX pad ----------
@@ -107,8 +109,9 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       autoSuspend(ctx);
       keepAwake();
       if (S.tilt) askMotion();
+      if (S.chords) setChordMode(true);
       // Start with a gentle chord: root, fifth, octave.
-      const notes = currentNotes();
+      const notes = S.chords ? [] : currentNotes();
       for (const target of [0, 7, 12]) {
         let best = -1, bd = 0.6;
         notes.forEach((n, i) => { const d = Math.abs(n.semis - target); if (d < bd) { bd = d; best = i; } });
@@ -149,9 +152,96 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     if (!quiet) haptic(10);
   }
   function retune() {
+    if (S.chords) { if (node) playChord(ci, true); return; }
     const notes = currentNotes();
     dots.forEach((d, i) => { if (d.on) node?.port.postMessage({ type: 'voice', i: d.voice, on: true, freq: notes[i].freq }); });
   }
+
+  // ---------- chords ----------
+  // Chord mode: the note row becomes a row of chord pads for a progression in the current key.
+  // Tap a pad, or slide along the row, to change chord; Auto steps through on its own.
+  // Each chord is voiced to move as little as possible from the last, and the notes glide.
+  const Q = {
+    maj: [[0, 4, 7], ''], min: [[0, 3, 7], 'm'], maj7: [[0, 4, 7, 11], 'maj7'], m7: [[0, 3, 7, 10], 'm7'],
+    add9: [[0, 4, 7, 14], 'add9'], madd9: [[0, 3, 7, 14], 'm(add9)'], maj9: [[0, 4, 7, 11, 14], 'maj9'], m9: [[0, 3, 7, 10, 14], 'm9'],
+    dom7: [[0, 4, 7, 10], '7'], dom9: [[0, 4, 7, 10, 14], '9'], sus2: [[0, 2, 7], 'sus2'], sus4: [[0, 5, 7], 'sus4'], m11: [[0, 3, 7, 10, 17], 'm11'],
+  };
+  // [semitones above the key, quality, roman numeral]
+  const PROGS = {
+    'Float': [[0, 'maj9', 'I'], [5, 'maj9', 'IV']],
+    'Lydian lift': [[0, 'maj7', 'I'], [2, 'add9', 'II']],
+    'Pop': [[0, 'add9', 'I'], [7, 'sus4', 'V'], [9, 'm7', 'vi'], [5, 'maj7', 'IV']],
+    'Melancholy': [[9, 'm9', 'vi'], [5, 'maj7', 'IV'], [0, 'add9', 'I'], [7, 'sus4', 'V']],
+    'Dorian': [[0, 'm9', 'i'], [5, 'dom9', 'IV']],
+    'Minor drift': [[0, 'm7', 'i'], [8, 'maj7', '♭VI'], [3, 'maj7', '♭III'], [10, 'add9', '♭VII']],
+    'Andalusian': [[0, 'm11', 'i'], [10, 'maj', '♭VII'], [8, 'maj7', '♭VI'], [7, 'dom7', 'V']],
+    'Suspended': [[0, 'sus2', 'I'], [5, 'sus2', 'IV'], [9, 'madd9', 'vi'], [7, 'sus4', 'V']],
+    'Canon': [[0, 'add9', 'I'], [7, 'maj', 'V'], [9, 'm7', 'vi'], [4, 'min', 'iii'], [5, 'maj7', 'IV'], [0, 'maj', 'I'], [5, 'add9', 'IV'], [7, 'sus4', 'V']],
+  };
+  if (!PROGS[S.prog]) S.prog = 'Float';
+  let ci = 0, chordAt = 0, upper = null; // current chord index, when it started, last upper voicing (midi)
+  const progList = () => PROGS[S.prog];
+  const chordName = (c) => NOTE_NAMES[(S.key + c[0]) % 12] + Q[c[1]][1];
+  // Voicing: bass on the root, the other tones in a band above, chosen to move least from the last chord.
+  function voice(c) {
+    const base = 12 * (S.oct + 1) + S.key; // the key's root at the chosen octave (as in the note row)
+    let bass = base + c[0]; if (c[0] > 6) bass -= 12;
+    const tones = Q[c[1]][0].map((t) => (S.key + c[0] + t) % 12); // pitch classes
+    const lo = base + 10, cands = [];
+    for (let r = 0; r < tones.length; r++) {
+      const rot = tones.slice(r).concat(tones.slice(0, r));
+      for (const startOct of [0, 12]) {
+        const v = [lo + ((rot[0] - lo) % 12 + 12) % 12 + startOct]; // lowest upper tone at or above lo, or an octave up
+        for (let k = 1; k < rot.length; k++) { let n = v[k - 1] + ((rot[k] - v[k - 1]) % 12 + 12) % 12; if (n === v[k - 1]) n += 12; v.push(n); }
+        cands.push(v);
+        if (v.length >= 4) { const d2 = v.slice(); d2[d2.length - 2] -= 12; d2.sort((a, b) => a - b); if (d2[0] >= lo - 5) cands.push(d2); } // drop-2: more open
+      }
+    }
+    const target = lo + 9;
+    // Close intervals sound muddy low down: penalise seconds below about G3, and crowding the bass.
+    const mud = (v) => { let m = 0; for (let k = 1; k < v.length; k++) if (v[k] - v[k - 1] <= 2 && v[k - 1] < 55) m += 8; if (v[0] - bass < 5) m += 6; return m; };
+    const score = (v) => mud(v) + sc0(v);
+    const sc0 = (v) => {
+      if (!upper) return Math.abs(v.reduce((a, b) => a + b, 0) / v.length - target);
+      let sc = 0;
+      for (const n of v) sc += Math.min(...upper.map((u) => Math.abs(u - n)));
+      return sc + 0.3 * Math.abs(v.reduce((a, b) => a + b, 0) / v.length - target); // stay near the middle over time
+    };
+    const best = cands.filter((v) => v[v.length - 1] <= lo + 26).sort((a, b) => score(a) - score(b))[0] || cands[0];
+    upper = best;
+    return [bass, ...best];
+  }
+  function playChord(i, quiet) {
+    const list = progList(); ci = ((i % list.length) + list.length) % list.length; chordAt = performance.now();
+    const notes = voice(list[ci]);
+    for (let k = 0; k < MAXV; k++) {
+      if (k < notes.length) node?.port.postMessage({ type: 'voice', i: k, on: true, freq: midiToHz(notes[k]) });
+      else node?.port.postMessage({ type: 'voice', i: k, on: false });
+    }
+    if (!quiet) haptic(10);
+  }
+  function setChordMode(on) {
+    S.chords = on; save();
+    $('#chordsBtn').setAttribute('aria-pressed', String(on));
+    document.body.classList.toggle('chords', on);
+    layout();
+    if (!node) return;
+    node.port.postMessage({ type: 'params', params: { glide: on ? 0.45 : 0.12 } });
+    if (on) {
+      dots.forEach((d) => { d.on = false; d.voice = -1; }); owner.fill(-1);
+      upper = null; playChord(ci, true);
+    } else {
+      for (let k = 0; k < MAXV; k++) node.port.postMessage({ type: 'voice', i: k, on: false });
+    }
+  }
+  $('#prog').innerHTML = Object.keys(PROGS).map((n) => `<option>${n}</option>`).join('');
+  $('#prog').value = S.prog;
+  $('#prog').addEventListener('change', (e) => { S.prog = e.target.value; save(); if (S.chords && node) playChord(0); });
+  const syncAuto = () => { $('#auto').setAttribute('aria-pressed', String(S.auto)); $('#everyOut').textContent = `${Math.round(S.every)} s`; };
+  $('#auto').addEventListener('click', () => { S.auto = !S.auto; chordAt = performance.now(); save(); syncAuto(); haptic(8); });
+  $('#every').value = S.every;
+  $('#every').addEventListener('input', (e) => { S.every = +e.target.value; save(); syncAuto(); });
+  syncAuto();
 
   // ---------- tilt ----------
   let motionAsked = false;
@@ -193,7 +283,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     W = innerWidth; H = innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    stripH = 96;
+    stripH = S.chords ? 150 : 96;
     const top = 60, avail = H - stripH - top;
     cx = W / 2; cy = top + avail / 2;
     R = 0.32 * Math.min(W, avail);
@@ -207,7 +297,9 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   const gest = new Gestures(cv, {
     onDown(p) {
       if (!node) return;
+      if (S.chords && p.y > H - 96) { p.data.kind = 'chord'; pickChord(p); return; }
       if (p.y > H - stripH) {
+        if (S.chords) { p.data.kind = 'none'; return; }
         let best = 0, bd = Infinity;
         for (let i = 0; i < DOTS; i++) { const d = Math.abs(dotPos(i).x - p.x); if (d < bd) { bd = d; best = i; } }
         p.data.kind = 'note';
@@ -220,6 +312,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       startPinch();
     },
     onMove(p) {
+      if (p.data.kind === 'chord') { pickChord(p); return; }
       if (p.data.kind !== 'grab') return;
       sendGrab(p);
       const pr = gest.pair();
@@ -236,6 +329,11 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     },
   });
   let pinch = null;
+  // The chord row is also a slider: slide along it to move through the chords.
+  function pickChord(p) {
+    const n = progList().length, i = clamp(Math.floor((p.x / W) * n), 0, n - 1);
+    if (i !== ci || p.data.first === undefined) { p.data.first = false; if (i !== ci) playChord(i); else chordAt = performance.now(); }
+  }
   function startPinch() {
     const pr = gest.pair();
     if (pr) pinch = { d0: Math.max(30, pr.dist), t0: S.tension };
@@ -295,6 +393,30 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     g.fillStyle = '#0b2a2c'; g.fillRect(0, H - stripH, W, stripH);
     g.strokeStyle = 'rgba(238,243,238,0.10)'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(0, H - stripH + 0.5); g.lineTo(W, H - stripH + 0.5); g.stroke();
+    if (S.chords) drawChords(); else drawNotes();
+    drawMeter();
+    fxPad.draw();
+    requestAnimationFrame(frame);
+  }
+  function drawChords() {
+    const list = progList(), n = list.length, pw = W / n, top = H - 96 + 10, ph = 66;
+    if (S.auto && node && performance.now() - chordAt > S.every * 1000) playChord(ci + 1, true);
+    const prog = clamp((performance.now() - chordAt) / (S.every * 1000), 0, 1);
+    g.textAlign = 'center';
+    list.forEach((c, i) => {
+      const x = i * pw + 4, w = pw - 8, on = i === ci;
+      g.fillStyle = on ? 'rgba(255,138,107,0.9)' : 'rgba(238,243,238,0.06)';
+      g.strokeStyle = on ? 'rgba(255,138,107,1)' : 'rgba(238,243,238,0.22)'; g.lineWidth = 1;
+      g.beginPath(); g.roundRect(x, top, w, ph, 12); g.fill(); g.stroke();
+      if (on && S.auto) { g.fillStyle = 'rgba(42,15,8,0.35)'; g.fillRect(x + 10, top + ph - 7, (w - 20) * prog, 3); }
+      g.fillStyle = on ? '#2a0f08' : '#eef3ee';
+      g.font = `600 ${n > 6 ? 13 : 16}px "Instrument Sans", system-ui, sans-serif`;
+      g.fillText(chordName(c), x + w / 2, top + 28);
+      g.fillStyle = on ? 'rgba(42,15,8,0.7)' : '#9fbcb8'; g.font = '12px "Instrument Sans", system-ui, sans-serif';
+      g.fillText(c[2], x + w / 2, top + 47);
+    });
+  }
+  function drawNotes() {
     const notes = currentNotes();
     g.font = '13px "Instrument Sans", system-ui, sans-serif'; g.textAlign = 'center';
     for (let i = 0; i < DOTS; i++) {
@@ -306,9 +428,6 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       g.fillStyle = d.on ? '#eef3ee' : '#9fbcb8';
       g.fillText(notes[i].label, x, y + 30);
     }
-    drawMeter();
-    fxPad.draw();
-    requestAnimationFrame(frame);
   }
   // Output meter under the top bar: level, the −1 dBFS ceiling, and limiter gain reduction.
   let meterPeak = 0;

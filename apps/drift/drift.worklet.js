@@ -159,7 +159,7 @@ class DriftProcessor extends AudioWorkletProcessor {
       const a0 = v.a;
       const a1 = target + (a0 - target) * Math.exp(-n / (sr * tau));
       v.a = a1;
-      v.f += (v.ft - v.f) * (1 - Math.exp(-n / (sr * 0.12)));
+      v.f += (v.ft - v.f) * (1 - Math.exp(-n / (sr * (p.glide || 0.12)))); // glide between pitches
       v.dr = (v.dr + (Math.random() - 0.5) * 0.02) * 0.995; // slow pitch wander
       const base = (v.f * (1 + v.dr * 0.002) / sr) * N;
       const incL = base * 0.99855, incR = base * 1.00145; // ±2.5 cents
