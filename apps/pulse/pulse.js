@@ -448,7 +448,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   }
 
   // ---------- drawing ----------
-  let flash = [], prevDisp = [];
+  let flash = [], prevDisp = [], ripples = [], lastTs = 0, beatFlash = 0, prevBeat = null;
   function heardTime() {
     const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
     const base = ts && ts.contextTime > 0
@@ -457,6 +457,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     return base - S.sync / 1000;
   }
   function frame(ts) {
+    const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000)); lastTs = ts;
+    const fade = Math.exp(-dt / 0.12); // strike glow decays over ~⅓ s whatever the frame rate
     g.fillStyle = '#f1e9da'; g.fillRect(0, 0, W, H);
     const n = bodies.length || 8;
     const heard = ctx && st ? heardTime() : 0;
@@ -467,6 +469,17 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     const grd = g.createRadialGradient(cx, cy, 0, cx, cy, rIn * 0.95);
     grd.addColorStop(0, `rgba(232,67,46,${0.08 + 0.42 * lock * lock})`); grd.addColorStop(1, 'rgba(232,67,46,0)');
     g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, rIn * 0.95, 0, TAU); g.fill();
+    // Master beat: a ring that pulses round the tempo on every beat.
+    if (st && running) {
+      const Phi = st.Phi + (S.bpm / 60) * (heard - st.time), beat = Math.floor(Phi);
+      if (prevBeat != null && beat !== prevBeat) beatFlash = 1;
+      prevBeat = beat;
+    }
+    if (beatFlash > 0.02) {
+      g.strokeStyle = `rgba(27,26,23,${0.55 * beatFlash})`; g.lineWidth = 2 + 2 * beatFlash;
+      g.beginPath(); g.arc(cx, cy, 46 + 6 * (1 - beatFlash), 0, TAU); g.stroke();
+    }
+    beatFlash *= fade;
     g.fillStyle = '#1b1a17'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '600 22px "Instrument Sans", system-ui, sans-serif'; g.fillText(running ? String(Math.round(S.bpm)) : 'Stopped', cx, cy - 6);
     g.font = '13px "Instrument Sans", system-ui, sans-serif'; g.fillStyle = '#6f6555'; g.fillText(running ? 'bpm' : 'tap to play', cx, cy + 14);
@@ -484,8 +497,8 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       const R = bodies.length ? ringR(i) : rIn + (i * (rOut - rIn)) / 7;
       const f = flash[i] || 0;
       g.setLineDash(!audible(i) ? [3, 6] : []);
-      g.strokeStyle = f > 0.02 ? `rgba(232,67,46,${0.25 + 0.6 * f})` : `rgba(27,26,23,${!audible(i) ? 0.18 : 0.22})`;
-      g.lineWidth = 1 + 2 * f;
+      g.strokeStyle = f > 0.02 ? `rgba(232,67,46,${0.3 + 0.7 * f})` : `rgba(27,26,23,${!audible(i) ? 0.18 : 0.22})`;
+      g.lineWidth = 1 + 4 * f;
       g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.stroke();
       g.setLineDash([]);
 
@@ -495,14 +508,21 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       if (held) ph = held.data.ph;
       else if (st) { ph = st.ph[i] + st.rate[i] * (heard - st.time); ph -= Math.floor(ph); }
       else ph = (i / n + ts / 4000 * (1 + i * 0.25)) % 1;
-      if (prevDisp[i] != null && !held && ph < prevDisp[i] - 0.5 && audible(i)) flash[i] = 1;
+      if (prevDisp[i] != null && !held && ph < prevDisp[i] - 0.5 && audible(i)) { flash[i] = 1; ripples.push({ y: cy - R, t: ts }); }
       prevDisp[i] = ph;
       const a = ph * TAU - Math.PI / 2, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
-      g.beginPath(); g.arc(x, y, 6 + 6 * f + (held ? 4 : 0), 0, TAU);
-      g.fillStyle = !audible(i) ? 'rgba(27,26,23,0.3)' : f > 0.02 ? `rgb(${Math.round(27 + 205 * f)},${Math.round(26 + 41 * f)},${Math.round(23 + 23 * f)})` : '#1b1a17';
+      g.beginPath(); g.arc(x, y, 6 + 9 * f + (held ? 4 : 0), 0, TAU);
+      g.fillStyle = !audible(i) ? 'rgba(27,26,23,0.3)' : f > 0.25 ? '#e8432e' : '#1b1a17';
       g.fill();
       if (mixOpen) { const el = document.getElementById('num' + i); if (el) el.classList.toggle('hit', f > 0.3); }
-      flash[i] = f * 0.86;
+      flash[i] = f * fade;
+    }
+    // Ripples spreading from each strike point on the top line.
+    ripples = ripples.filter((r) => ts - r.t < 450);
+    for (const r of ripples) {
+      const k = (ts - r.t) / 450;
+      g.strokeStyle = `rgba(232,67,46,${0.8 * (1 - k)})`; g.lineWidth = 3 * (1 - k) + 1;
+      g.beginPath(); g.arc(cx, r.y, 10 + 34 * k, 0, TAU); g.stroke();
     }
 
     // Strips.
