@@ -35,20 +35,36 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .sheet{position:fixed;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(27,26,23,.12)}
 .sheet.open{transform:none}
 .sheet h2{margin:0 0 10px;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
-.ch{border-top:1px solid var(--line);padding:10px 0 6px}
-.ch .top{display:grid;grid-template-columns:28px minmax(0,1fr) 48px 48px;gap:8px;align-items:center}
-.ch .num{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;background:var(--ink);color:var(--bg);transition:background .05s}
-.ch .num.hit{background:var(--acc)}
-.ch select{width:100%}
-.ch .tog{padding:0;min-width:48px;font-weight:600}
-.ch .tog[aria-pressed=true].m{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.ch .tog[aria-pressed=true].s{background:#f2c230;border-color:#c99a10}
-.ch .lvl{display:grid;grid-template-columns:28px minmax(0,1fr) 4.4em;gap:8px;align-items:center}
-.ch .sp{display:grid;grid-template-columns:28px auto auto minmax(0,1fr) 4.4em;gap:8px;align-items:center}
-.ch .spd{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px;white-space:nowrap}
-.ch .spd select{width:auto;min-width:4.6em}
-.ch output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
-.ch.off{opacity:.55}
+.sheet.wide{max-height:88vh;padding-left:10px;padding-right:10px}
+#channels{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 8px;overscroll-behavior-x:contain}
+.strip{flex:0 0 88px;scroll-snap-align:start;display:grid;grid-template-rows:26px 38px 38px 46px 16px 38px 250px 18px;gap:6px;
+  background:#e2d6bf;border:1px solid var(--line);border-radius:12px;padding:8px 6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.strip.off{opacity:.5}
+.strip.master{background:#d6c8ad}
+.strip.master .fz{grid-row:7}.strip.master .ro{grid-row:8}
+.sh{display:flex;align-items:center;gap:6px;min-width:0}
+.num{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;background:var(--ink);color:var(--bg);transition:background .05s}
+.num.hit{background:var(--acc)}
+.nm{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sel{width:100%;font-size:14px;min-height:38px;padding:0 2px;border-radius:8px;background:var(--bg)}
+.knob{width:44px;height:44px;margin:0 auto;border-radius:50%;position:relative;touch-action:none;cursor:grab;
+  background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.8),rgba(255,255,255,0) 55%),#c9bb9f;border:1px solid rgba(27,26,23,.4);box-shadow:0 2px 3px rgba(27,26,23,.25)}
+.knob i{position:absolute;left:50%;top:3px;width:3px;height:13px;margin-left:-1.5px;background:var(--ink);border-radius:2px;transform-origin:50% 19px}
+.ro{display:block;text-align:center;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;line-height:16px}
+.ms{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.tog{min-width:0;min-height:38px;padding:0;font-weight:600;border-radius:8px}
+.tog[aria-pressed=true].m{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tog[aria-pressed=true].s{background:#f2c230;border-color:#c99a10}
+.fz{display:grid;grid-template-columns:28px 30px 8px;justify-content:center;gap:3px;padding:17px 0;min-height:0}
+.scale{position:relative}
+.scale span{position:absolute;right:0;transform:translateY(50%);font-size:13px;line-height:1;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fader{position:relative;touch-action:none;cursor:ns-resize;border-radius:4px}
+.fader:focus-visible,.knob:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.slot{position:absolute;left:50%;top:0;bottom:0;width:4px;margin-left:-2px;background:#2b2924;border-radius:2px}
+.cap{position:absolute;left:0;right:0;height:34px;margin-top:-17px;border-radius:4px;border:1px solid rgba(27,26,23,.55);
+  background:linear-gradient(#faf6ee,#d9cdb8 44%,#2b2924 44%,#2b2924 56%,#d9cdb8 56%,#efe8da);box-shadow:0 3px 4px rgba(27,26,23,.3)}
+.meter{position:relative;background:rgba(27,26,23,.14);border-radius:2px;overflow:hidden}
+.meter i{position:absolute;left:0;right:0;bottom:0;height:0;background:#4f8a5b}
 a{color:var(--dim)}
 #intro{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:var(--bg)}
 #intro .card{max-width:420px}
@@ -72,14 +88,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 <canvas id="stage" aria-label="Pulse instrument surface"></canvas>
 
 <div class="bar">
-  <div class="name">Pulse <small>entrained rhythm v0.5</small></div>
+  <div class="name">Pulse <small>entrained rhythm v0.6</small></div>
   <div class="btns"><button id="stop" type="button" aria-pressed="false" disabled>Stop</button><button id="mute" type="button" aria-pressed="false" disabled>Mute</button><button id="mixBtn" type="button" aria-controls="mix">Mix</button><button id="tune" type="button" aria-controls="sheet">Tune</button></div>
 </div>
 
-<section id="mix" class="sheet" aria-label="Mixer">
+<section id="mix" class="sheet wide" aria-label="Mixer">
   <h2>Mix <button id="mixClose" type="button">Done</button></h2>
   <div id="channels"></div>
-  <p class="hint">Speed is strikes per beat: ×1 strikes on every beat, ×½ every other beat, ×2 twice a beat. The slider beside it pans left and right. Levels are in dB relative to each sound's natural level. Mix settings are kept separately for each pattern. <button id="mixReset" type="button">Reset this mix</button></p>
+  <p class="hint">Top to bottom: sound, speed (strikes per beat: ×1 every beat, ×½ every other beat), pan knob, mute and solo, fader. Drag knobs and faders up or down; double-tap to reset them. 0 dB is each sound's natural level. Each pattern keeps its own mix. <button id="mixReset" type="button">Reset this mix</button></p>
 </section>
 
 <section id="sheet" class="sheet" aria-label="Rhythm settings">

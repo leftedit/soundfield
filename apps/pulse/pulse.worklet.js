@@ -38,6 +38,7 @@ class Body {
     this.r = 1; this.off = 0; this.ph = 0; this.det = Math.random() * 2 - 1; this.walk = 0; this.inc = 0;
     this.gain = 1; this.pan = 0; this.freq = 100; this.setVoice('kick');
     this.pendingHit = false;
+    this.pk = 0;
   }
   setVoice(name) {
     this.vname = name; this.v = VOICES[name] || VOICES.kick;
@@ -124,6 +125,7 @@ class Body {
       }
       this.t = t + 1;
       L[j] += s * gl; R[j] += s * gr;
+      const o = (s < 0 ? -s : s) * this.gain; if (o > this.pk) this.pk = o; // channel meter
     }
   }
 }
@@ -139,7 +141,7 @@ class PulseProcessor extends AudioWorkletProcessor {
     if (o.bodies) this.setBodies(o.bodies);
     this.blocks = 0;
     this.report = o.report !== false;
-    this.phOut = new Float32Array(MAXB); this.rateOut = new Float32Array(MAXB);
+    this.phOut = new Float32Array(MAXB); this.rateOut = new Float32Array(MAXB); this.lvOut = new Float32Array(MAXB);
     this.port.onmessage = (e) => this.onMsg(e.data);
   }
 
@@ -218,6 +220,7 @@ class PulseProcessor extends AudioWorkletProcessor {
     if (this.report && ++this.blocks % 3 === 0) {
       this.port.postMessage({
         type: 'state', time: (currentFrame + n) / sr, ph: this.phOut.slice(), rate: this.rateOut.slice(),
+        levels: this.bodies.map((b) => { const v = b.pk * p.level; b.pk = 0; return v; }),
         lock: cn ? Math.hypot(cr, ci) / cn : 0, Phi: this.Phi,
       });
     }

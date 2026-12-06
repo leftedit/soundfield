@@ -71,7 +71,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
   for (const s of SLIDERS) {
     const el = $('#s-' + s.id);
     el.value = S[s.id]; $('#o-' + s.id).textContent = s.fmt(S[s.id]);
-    el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); if (s.id === 'count') loadPreset(); else apply(); save(); });
+    el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); if (s.id === 'count') loadPreset(); else { apply(); if (s.id === 'volume') syncMixer(); } save(); });
   }
   $('#preset').innerHTML = Object.keys(PRESETS).map((n) => `<option>${n}</option>`).join('');
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
@@ -156,47 +156,104 @@ import { Gestures } from '../../packages/gesture/gesture.js';
     [1.25, '1¼'], [4 / 3, '1⅓'], [1.5, '1½'], [2, '2'], [3, '3'], [4, '4']];
   const nearestSpeed = (r) => SPEEDS.reduce((a, b) => (Math.abs(b[0] - r) < Math.abs(a[0] - r) ? b : a));
   const fmtPan = (p) => (Math.abs(p) < 0.03 ? 'C' : (p < 0 ? 'L ' : 'R ') + Math.round(Math.abs(p) * 100));
-  const fmtDb = (db) => (db <= MIN_DB ? '−∞ dB' : (db > 0 ? '+' : '') + db.toFixed(1) + ' dB');
+  const fmtDb = (db) => (db <= MIN_DB ? '−∞' : (db > 0 ? '+' : '') + db.toFixed(1));
+  const SHORT = { thump: 'Thump', bowl: 'Bowl', drop: 'Drop', brush: 'Brush', tine: 'Tine', breath: 'Breath', rim: 'Rim', drone: 'Drone',
+    bell: 'Bell', tom: 'Tom', wood: 'Wood', kick: 'Kick', clap: 'Clap', hat: 'Hat', shaker: 'Shaker' };
+
+  // Console-style fader law: the top three quarters cover −20…+12 dB (where you mix),
+  // the bottom quarter −40…−20 dB, and the very bottom is off.
+  const posToDb = (p) => (p < 0.02 ? MIN_DB : p < 0.25 ? -40 + ((p - 0.02) / 0.23) * 20 : -20 + ((p - 0.25) / 0.75) * 32);
+  const dbToPos = (db) => (db <= MIN_DB ? 0 : db < -20 ? 0.02 + ((db + 40) / 20) * 0.23 : 0.25 + ((db + 20) / 32) * 0.75);
+  const snapDb = (db) => { const r = Math.round(db * 2) / 2; return Math.abs(r) < 0.75 ? 0 : r; }; // 0 dB has a gentle detent
+  const TICKS = [[12, '+12'], [6, '+6'], [0, '0'], [-6, '−6'], [-12, '−12'], [-20, '−20'], [-30, '−30'], [MIN_DB, '−∞']];
+  const scaleHtml = TICKS.map(([db, l]) => `<span style="bottom:${(dbToPos(db) * 100).toFixed(1)}%">${l}</span>`).join('');
+
+  // Relative drag control for faders and knobs: drag for fine control, double-tap resets, arrow keys step.
+  function dragCtl(el, { get, set, reset, span = 176, step = 0.02, both = false }) {
+    let start = null, lastTap = 0;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); el.focus({ preventScroll: true });
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      const now = performance.now();
+      if (now - lastTap < 300) { reset(); lastTap = 0; start = null; haptic(8); return; }
+      lastTap = now;
+      start = { x: e.clientX, y: e.clientY, v: get() };
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const d = (start.y - e.clientY) + (both ? e.clientX - start.x : 0);
+      set(clamp(start.v + d / span, 0, 1));
+    });
+    const end = () => { start = null; };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('keydown', (e) => {
+      const k = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step }[e.key];
+      if (k) { e.preventDefault(); set(clamp(get() + k, 0, 1)); }
+    });
+  }
+
+  function faderHtml(id, label) {
+    return `<div class="fz"><div class="scale" aria-hidden="true">${scaleHtml}</div>
+      <div class="fader" id="${id}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="-40" aria-valuemax="12"><div class="slot"></div><div class="cap" id="cap-${id}"></div></div>
+      <div class="meter" aria-hidden="true"><i id="mt-${id}"></i></div></div>`;
+  }
   function renderMixer() {
     const opts = GROUPS.map(([g, list]) => `<optgroup label="${g}">${list.map((v) => `<option value="${v}">${VOICES[v].label}</option>`).join('')}</optgroup>`).join('');
+    const speedOpts = SPEEDS.map(([, l], k) => `<option value="${k}">×${l}</option>`).join('');
     $('#channels').innerHTML = bodies.map((b, i) => `
-      <div class="ch" id="ch${i}">
-        <div class="top"><span class="num" id="num${i}">${i + 1}</span>
-          <select id="v${i}" aria-label="Circle ${i + 1} sound">${opts}</select>
-          <button class="tog m" id="m${i}" type="button" aria-label="Mute circle ${i + 1}" aria-pressed="false">M</button>
-          <button class="tog s" id="so${i}" type="button" aria-label="Solo circle ${i + 1}" aria-pressed="false">S</button></div>
-        <div class="lvl"><span></span><input id="l${i}" type="range" min="${MIN_DB}" max="12" step="0.5" aria-label="Circle ${i + 1} level"><output id="lo${i}"></output></div>
-        <div class="sp"><span></span><label class="spd">Speed <select id="r${i}" aria-label="Circle ${i + 1} speed">${SPEEDS.map(([r, l], k) => `<option value="${k}">×${l}</option>`).join('')}</select></label><span class="spd">Pan</span><input id="p${i}" type="range" min="-1" max="1" step="0.05" aria-label="Circle ${i + 1} pan"><output id="po${i}"></output></div>
-      </div>`).join('');
+      <div class="strip" id="ch${i}">
+        <div class="sh"><span class="num" id="num${i}">${i + 1}</span><span class="nm" id="nm${i}"></span></div>
+        <select class="sel" id="v${i}" aria-label="Circle ${i + 1} sound">${opts}</select>
+        <select class="sel" id="r${i}" aria-label="Circle ${i + 1} speed, strikes per beat">${speedOpts}</select>
+        <div class="knob" id="p${i}" role="slider" tabindex="0" aria-label="Circle ${i + 1} pan" aria-valuemin="-100" aria-valuemax="100"><i></i></div>
+        <output class="ro" id="po${i}"></output>
+        <div class="ms"><button class="tog m" id="m${i}" type="button" aria-label="Mute circle ${i + 1}" aria-pressed="false">M</button><button class="tog s" id="so${i}" type="button" aria-label="Solo circle ${i + 1}" aria-pressed="false">S</button></div>
+        ${faderHtml('l' + i, `Circle ${i + 1} level`)}
+        <output class="ro" id="lo${i}"></output>
+      </div>`).join('') + `
+      <div class="strip master" id="chM">
+        <div class="sh"><span class="nm">Master</span></div>
+        ${faderHtml('lM', 'Master level')}
+        <output class="ro" id="loM"></output>
+      </div>`;
     bodies.forEach((b, i) => {
       $('#v' + i).value = b.voice;
-      $('#l' + i).value = b.db;
       $('#r' + i).value = String(SPEEDS.indexOf(nearestSpeed(b.r)));
-      $('#p' + i).value = b.pan || 0;
+      $('#v' + i).addEventListener('change', (e) => {
+        b.voice = e.target.value; delete b.freq; delete b.oct;
+        node?.port.postMessage({ type: 'voice', i, voice: b.voice, freq: freqOf(b), gain: bodyGain(b) });
+        remember(i, 'voice', b.voice); syncMixer();
+      });
       $('#r' + i).addEventListener('change', (e) => {
         b.r = SPEEDS[+e.target.value][0];
         node?.port.postMessage({ type: 'rate', i, r: b.r });
         remember(i, 'r', b.r); haptic(6);
       });
-      $('#p' + i).addEventListener('input', (e) => {
-        b.pan = +e.target.value;
-        node?.port.postMessage({ type: 'pan', i, pan: b.pan });
-        remember(i, 'pan', b.pan); syncMixer();
+      dragCtl($('#p' + i), {
+        get: () => ((b.pan || 0) + 1) / 2, span: 120, both: true, step: 0.025,
+        set: (v) => { b.pan = Math.round((v * 2 - 1) * 20) / 20; node?.port.postMessage({ type: 'pan', i, pan: b.pan }); remember(i, 'pan', b.pan); syncMixer(); },
+        reset: () => { b.pan = 0; node?.port.postMessage({ type: 'pan', i, pan: 0 }); remember(i, 'pan', 0); syncMixer(); },
       });
-      $('#v' + i).addEventListener('change', (e) => {
-        b.voice = e.target.value; delete b.freq; delete b.oct;
-        node?.port.postMessage({ type: 'voice', i, voice: b.voice, freq: freqOf(b), gain: bodyGain(b) });
-        remember(i, 'voice', b.voice);
-      });
-      $('#l' + i).addEventListener('input', (e) => {
-        b.db = +e.target.value;
-        node?.port.postMessage({ type: 'gain', i, gain: bodyGain(b) });
-        remember(i, 'db', b.db); syncMixer();
+      dragCtl($('#l' + i), {
+        get: () => dbToPos(b.db),
+        set: (v) => { b.db = snapDb(posToDb(v)); node?.port.postMessage({ type: 'gain', i, gain: bodyGain(b) }); remember(i, 'db', b.db); syncMixer(); },
+        reset: () => { b.db = 0; node?.port.postMessage({ type: 'gain', i, gain: bodyGain(b) }); remember(i, 'db', 0); syncMixer(); },
       });
       $('#m' + i).addEventListener('click', () => { muted[i] = !muted[i]; sendMutes(); remember(i, 'muted', muted[i]); syncMixer(); haptic(6); });
       $('#so' + i).addEventListener('click', () => { solo[i] = !solo[i]; sendMutes(); remember(i, 'solo', solo[i]); syncMixer(); haptic(6); });
     });
+    // Master fader = the Volume setting (−∞…+6 dB).
+    const MASTER_MAX = dbToPos(6);
+    const volDb = () => (S.volume <= 0.01 ? MIN_DB : 20 * Math.log10(S.volume));
+    const setVol = (db) => { S.volume = db <= MIN_DB ? 0 : Math.pow(10, db / 20); const el = $('#s-volume'); if (el) { el.value = Math.min(1, S.volume); $('#o-volume').textContent = Math.round(S.volume * 100); } apply(); save(); syncMixer(); };
+    dragCtl($('#lM'), { get: () => dbToPos(volDb()), set: (v) => setVol(snapDb(posToDb(Math.min(v, MASTER_MAX)))), reset: () => setVol(0) });
     syncMixer();
+  }
+  function placeFader(id, db) {
+    const cap = $('#cap-' + id); if (!cap) return;
+    cap.style.top = `${(1 - dbToPos(db)) * 100}%`;
+    $('#' + id).setAttribute('aria-valuenow', String(db <= MIN_DB ? -40 : db));
+    $('#' + id).setAttribute('aria-valuetext', db <= MIN_DB ? 'off' : `${fmtDb(db)} dB`);
   }
   function syncMixer() {
     bodies.forEach((b, i) => {
@@ -204,9 +261,29 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       m.setAttribute('aria-pressed', String(muted[i]));
       $('#so' + i).setAttribute('aria-pressed', String(solo[i]));
       $('#ch' + i).classList.toggle('off', !audible(i));
+      $('#nm' + i).textContent = SHORT[b.voice] || b.voice;
       $('#lo' + i).textContent = fmtDb(b.db);
-      $('#po' + i).textContent = fmtPan(b.pan || 0);
+      placeFader('l' + i, b.db);
+      const pan = b.pan || 0;
+      $('#po' + i).textContent = fmtPan(pan);
+      $('#p' + i).firstElementChild.style.transform = `rotate(${pan * 135}deg)`;
+      $('#p' + i).setAttribute('aria-valuenow', String(Math.round(pan * 100)));
     });
+    const vdb = S.volume <= 0.01 ? MIN_DB : 20 * Math.log10(S.volume);
+    if ($('#loM')) { $('#loM').textContent = fmtDb(vdb); placeFader('lM', vdb); }
+  }
+  // Meters: peak level per channel (post-fader) and master, −48…0 dBFS, with a falling hold.
+  const meterHold = new Float32Array(9);
+  function drawMeters() {
+    const set = (k, id, peak) => {
+      const el = document.getElementById('mt-' + id); if (!el) return;
+      meterHold[k] = Math.max(peak, meterHold[k] * 0.9);
+      const db = 20 * Math.log10(Math.max(meterHold[k], 1e-5));
+      el.style.height = `${clamp((db + 48) / 48, 0, 1) * 100}%`;
+      el.style.background = db > -3 ? '#e8432e' : db > -12 ? '#d99a1e' : '#4f8a5b';
+    };
+    bodies.forEach((_, i) => set(i, 'l' + i, st?.levels?.[i] || 0));
+    set(8, 'lM', master?.meter?.peak || 0);
   }
   $('#mixBtn').addEventListener('click', () => { $('#sheet').classList.remove('open'); $('#mix').classList.toggle('open'); });
   $('#mixClose').addEventListener('click', () => $('#mix').classList.remove('open'));
@@ -441,6 +518,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
       g.fillText(`${lo} ← → ${hi}`, W - 24, y + STRIP / 2 - 1);
     });
     drawMeter();
+    if (mixOpen) drawMeters();
     requestAnimationFrame(frame);
   }
   let meterPeak = 0;
