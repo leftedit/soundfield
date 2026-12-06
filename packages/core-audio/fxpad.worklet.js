@@ -32,6 +32,8 @@ class FxPad extends AudioWorkletProcessor {
     this.f = [{ ic1: 0, ic2: 0 }, { ic1: 0, ic2: 0 }];
     this.dt = 0.3 * sr; this.dlp = [0, 0];
     this.frozen = false; this.cap = 0; this.lph = 0;
+    // Loop players: normally one; a second overlaps briefly while the loop length changes.
+    this.lv = [{ on: false, len: 0, p: 0, g: 0, dg: 0 }, { on: false, len: 0, p: 0, g: 0, dg: 0 }];
     this.pph = 0;
     this.lfo = 0;
     this.sh = [0, 0]; this.shc = 0;
@@ -58,6 +60,7 @@ class FxPad extends AudioWorkletProcessor {
     this.bufL.fill(0); this.bufR.fill(0);
     this.f.forEach((s) => { s.ic1 = 0; s.ic2 = 0; });
     this.dlp = [0, 0]; this.frozen = false; this.eng = 0; this.pph = 0; this.lph = 0;
+    this.lv.forEach((v) => { v.on = false; });
   }
 
   process(inputs, outputs) {
@@ -71,7 +74,7 @@ class FxPad extends AudioWorkletProcessor {
     const prog = this.prog, size = this.size;
     // Loop: freeze the memory on engage so the captured moment can be stuttered.
     if (prog === 'loop') {
-      if (on && !this.frozen) { this.frozen = true; this.cap = this.w; this.lph = 0; }
+      if (on && !this.frozen) { this.frozen = true; this.cap = this.w; this.lv[0].on = false; this.lv[1].on = false; }
       else if (!on && this.eng < 0.001) this.frozen = false;
     }
     let fc = 0, fk = 0, fa1 = 0, fa2 = 0, fa3 = 0;
@@ -109,18 +112,40 @@ class FxPad extends AudioWorkletProcessor {
         this.bufR[this.w] = Math.tanh(dr * e * 0.5 + this.dlp[0] * fb);
         wl = rl; wr = rr;
       } else if (prog === 'loop') {
-        const len = Math.max(64, this.beat > 0 ? Math.min(MAXD - 0.05, pick(LOOP_DIVS, x) * this.beat) * sr
-          : 0.025 * Math.pow(2, x * 5.3) * sr); // 25 ms … 1 s
+        let len = this.beat > 0 ? Math.min(MAXD - 0.05, pick(LOOP_DIVS, x) * this.beat) * sr
+          : 0.025 * Math.pow(2, Math.round(x * 5.3 * 24) / 24) * sr; // 25 ms … 1 s, in small steps when not in time
+        len = Math.max(256, len);
         const rate = Math.pow(2, (y - 0.5) * 2); // ½× … 2×
-        this.lph += rate; if (this.lph >= len) this.lph -= len;
-        // two readers half a loop apart, each with a smooth window, so the loop never clicks
+        const lv = this.lv;
+        let cur = lv[0].on && lv[0].dg >= 0 ? lv[0] : lv[1].on && lv[1].dg >= 0 ? lv[1] : null;
+        if (!cur) { cur = lv[0]; cur.on = true; cur.len = len; cur.p = 0; cur.g = 1; cur.dg = 0; }
+        else if (Math.abs(cur.len - len) > 2) {
+          // New length: fade the old loop out and the new one in over ~10 ms, keeping the playhead's place.
+          const nx = cur === lv[0] ? lv[1] : lv[0];
+          if (!nx.on) {
+            const d = 1 / (0.01 * sr);
+            cur.dg = -d;
+            nx.on = true; nx.len = len; nx.p = cur.p % len; nx.g = 0; nx.dg = d;
+          }
+        }
         wl = 0; wr = 0;
         for (let k = 0; k < 2; k++) {
-          let p = this.lph + k * len * 0.5; if (p >= len) p -= len;
-          const wdw = Math.sin(Math.PI * p / len);
-          const back = len - p;
-          wl += this.read(this.hL, back, this.cap) * wdw * wdw;
-          wr += this.read(this.hR, back, this.cap) * wdw * wdw;
+          const v = lv[k]; if (!v.on) continue;
+          // Seamless loop point: over the last few ms, blend into the audio just before the loop start,
+          // so the end flows into the beginning without a click.
+          const xf = Math.min(0.006 * sr, v.len * 0.25);
+          let sl = this.read(this.hL, v.len - v.p, this.cap), sr2 = this.read(this.hR, v.len - v.p, this.cap);
+          if (v.p > v.len - xf) {
+            const q = (v.p - (v.len - xf)) / xf, a = Math.cos(q * Math.PI / 2), b = Math.sin(q * Math.PI / 2);
+            const back = 2 * v.len - v.p;
+            sl = sl * a + this.read(this.hL, back, this.cap) * b;
+            sr2 = sr2 * a + this.read(this.hR, back, this.cap) * b;
+          }
+          const gg = Math.sin(v.g * Math.PI / 2); // equal-power fade between old and new lengths
+          wl += sl * gg; wr += sr2 * gg;
+          v.p += rate; if (v.p >= v.len) v.p -= v.len;
+          v.g += v.dg;
+          if (v.g >= 1) { v.g = 1; v.dg = 0; } else if (v.g <= 0) { v.g = 0; v.dg = 0; v.on = false; }
         }
       } else if (prog === 'pitch') {
         const ratio = Math.pow(2, (Math.round(x * 24) - 12) / 12); // snaps to semitones
