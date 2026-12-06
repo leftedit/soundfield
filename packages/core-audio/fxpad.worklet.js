@@ -25,12 +25,15 @@ class FxPad extends AudioWorkletProcessor {
     const sr = sampleRate, n = Math.ceil(MAXD * sr);
     this.bufL = new Float32Array(n); this.bufR = new Float32Array(n); this.size = n; this.w = 0;
     this.hL = new Float32Array(n); this.hR = new Float32Array(n); // always-on recent history, for Loop
+    this.LIVE = 8192; this.liveL = new Float32Array(this.LIVE); this.liveR = new Float32Array(this.LIVE); this.lw = 0; // last ~170 ms of input, never frozen
     this.prog = 'lpf'; this.tx = 0.5; this.ty = 0.5; this.x = 0.5; this.y = 0.5;
     this.touch = false; this.hold = false; this.eng = 0;
     this.sm = 1 - Math.exp(-1 / (0.02 * sr));  // X/Y smoothing (~20 ms)
     this.em = 1 - Math.exp(-1 / (0.012 * sr)); // engage fade (~12 ms)
     this.f = [{ ic1: 0, ic2: 0 }, { ic1: 0, ic2: 0 }];
-    this.dt = 0.3 * sr; this.dlp = [0, 0];
+    this.dA = 0.3 * sr; this.dB = 0; this.xg = -1; this.dlp = [0, 0]; // delay taps; xg = cross-fade progress (-1 idle)
+    this.fbr = 1; // feedback ramps in after a switch, so the first echoes arrive gently
+    this.sg = 1; this.nextProg = null; // switching effects fades out, swaps, fades back in
     this.frozen = false; this.cap = 0; this.lph = 0;
     // Loop players: normally one; a second overlaps briefly while the loop length changes.
     this.lv = [{ on: false, len: 0, p: 0, g: 0, dg: 0 }, { on: false, len: 0, p: 0, g: 0, dg: 0 }];
@@ -45,7 +48,7 @@ class FxPad extends AudioWorkletProcessor {
   }
 
   onMsg(m) {
-    if (m.prog && m.prog !== this.prog) { this.prog = m.prog; this.reset(); }
+    if (m.prog && m.prog !== (this.nextProg || this.prog)) this.nextProg = m.prog === this.prog ? null : m.prog;
     if (m.x != null) this.tx = m.x;
     if (m.y != null) this.ty = m.y;
     if (m.touch != null) {
@@ -57,9 +60,17 @@ class FxPad extends AudioWorkletProcessor {
     if (m.wet != null) this.wet = Math.max(0, Math.min(1, m.wet));
   }
   reset() {
-    this.bufL.fill(0); this.bufR.fill(0);
+    this.bufL.fill(0); this.bufR.fill(0); this.fbr = 0;
+    // Pitch and Flanger read recent input from their memory: start it with the last moments of sound
+    // rather than silence, so switching to them does not drop out and then pop in.
+    if (this.prog === 'pitch' || this.prog === 'flanger') {
+      for (let k = 1; k <= this.LIVE; k++) {
+        const src = (this.lw - k + this.LIVE) % this.LIVE, dst = (this.w - k + this.size) % this.size;
+        this.bufL[dst] = this.liveL[src]; this.bufR[dst] = this.liveR[src];
+      }
+    }
     this.f.forEach((s) => { s.ic1 = 0; s.ic2 = 0; });
-    this.dlp = [0, 0]; this.frozen = false; this.eng = 0; this.pph = 0; this.lph = 0;
+    this.dlp = [0, 0]; this.xg = -1; this.frozen = false; this.eng = 0; this.pph = 0; this.lph = 0;
     this.lv.forEach((v) => { v.on = false; });
   }
 
@@ -70,6 +81,8 @@ class FxPad extends AudioWorkletProcessor {
     const n = oL.length, sr = sampleRate;
     if (!iL) { oL.fill(0); if (oR !== oL) oR.fill(0); return true; }
 
+    if (this.nextProg && this.sg <= 0) { this.prog = this.nextProg; this.nextProg = null; this.reset(); }
+    const sgStep = 1 / (0.008 * sr), sgDir = this.nextProg ? -sgStep : sgStep;
     const on = this.touch || this.hold;
     const prog = this.prog, size = this.size;
     // Loop: freeze the memory on engage so the captured moment can be stuttered.
@@ -83,6 +96,8 @@ class FxPad extends AudioWorkletProcessor {
       this.y += (this.ty - this.y) * this.sm;
       this.eng += ((on ? this.wet : 0) - this.eng) * this.em;
       const x = this.x, y = this.y, e = this.eng;
+      if (this.fbr < 1) this.fbr = Math.min(1, this.fbr + 1 / (0.15 * sr));
+      const fbr = this.fbr * this.fbr;
       const dl = iL[j], dr = iR[j];
       let wl = dl, wr = dr, insert = true; // insert effects replace the dry sound; others add to it
 
@@ -96,21 +111,33 @@ class FxPad extends AudioWorkletProcessor {
           const s = this.f[c], xin = c ? dr : dl;
           const v3 = xin - s.ic2, v1 = fa1 * s.ic1 + fa2 * v3, v2 = s.ic2 + fa2 * s.ic1 + fa3 * v3;
           s.ic1 = 2 * v1 - s.ic1; s.ic2 = 2 * v2 - s.ic2;
-          const o = prog === 'lpf' ? v2 : xin - fk * v1 - v2;
+          const o = (prog === 'lpf' ? v2 : xin - fk * v1 - v2) * (1 / (1 + 0.7 * y * y)); // resonance adds level: take it back
           if (c) wr = o; else wl = o;
         }
       } else if (prog === 'delay') {
         insert = false;
         const target = this.beat > 0 ? Math.min(MAXD - 0.05, pick(DELAY_DIVS, x) * this.beat) * sr
           : 0.03 * Math.pow(2, x * 5.3) * sr; // 30 ms … 1.2 s
-        this.dt += (target - this.dt) * 0.0004; // slow glide: moving the finger bends the echoes like tape
+        // Small moves bend the echoes like tape (speed change capped at 25%); big jumps (a new beat
+        // fraction, a tap elsewhere) cross-fade from the old echo position to the new one over 30 ms.
+        if (this.xg < 0) {
+          const diff = target - this.dA;
+          if (Math.abs(diff) > Math.max(0.15 * this.dA, 0.02 * sr)) { this.dB = target; this.xg = 0; }
+          else this.dA += Math.max(-0.25, Math.min(0.25, diff * 0.0004));
+        }
         const fb = y * 0.93;
-        const rl = this.read(this.bufL, this.dt), rr = this.read(this.bufR, this.dt);
+        let rl = this.read(this.bufL, this.dA), rr = this.read(this.bufR, this.dA);
+        if (this.xg >= 0) {
+          const a = Math.cos(this.xg * Math.PI / 2), b = Math.sin(this.xg * Math.PI / 2);
+          rl = rl * a + this.read(this.bufL, this.dB) * b; rr = rr * a + this.read(this.bufR, this.dB) * b;
+          this.xg += 1 / (0.03 * sr); if (this.xg >= 1) { this.dA = this.dB; this.xg = -1; }
+        }
         this.dlp[0] += (rl - this.dlp[0]) * 0.35; this.dlp[1] += (rr - this.dlp[1]) * 0.35; // darken each repeat
         // ping-pong: each side feeds the other
         this.bufL[this.w] = Math.tanh(dl * e + this.dlp[1] * fb);
         this.bufR[this.w] = Math.tanh(dr * e * 0.5 + this.dlp[0] * fb);
-        wl = rl; wr = rr;
+        const comp = 1 / (1 + 0.55 * y); // long feedback piles echoes up: keep the total near the dry level
+        wl = rl * comp; wr = rr * comp;
       } else if (prog === 'loop') {
         let len = this.beat > 0 ? Math.min(MAXD - 0.05, pick(LOOP_DIVS, x) * this.beat) * sr
           : 0.025 * Math.pow(2, Math.round(x * 5.3 * 24) / 24) * sr; // 25 ms … 1 s, in small steps when not in time
@@ -158,12 +185,12 @@ class FxPad extends AudioWorkletProcessor {
           wl += this.read(this.bufL, p + 8) * wdw * wdw;
           wr += this.read(this.bufR, p + 8) * wdw * wdw;
         }
-        const fb = y * 0.75;
+        const fb = y * 0.75 * fbr;
         this.bufL[this.w] = dl + wl * fb; this.bufR[this.w] = dr + wr * fb;
       } else if (prog === 'flanger') {
         insert = false;
         this.lfo += (0.05 * Math.pow(2, x * 7.3)) / sr; if (this.lfo > 1) this.lfo -= 1; // 0.05 … 8 Hz
-        const depth = 0.2 + y * 0.8, fb = y * 0.7;
+        const depth = 0.2 + y * 0.8, fb = y * 0.7 * fbr;
         const dL = (0.0006 + 0.006 * depth * (0.5 + 0.5 * Math.sin(TAU * this.lfo))) * sr;
         const dR = (0.0006 + 0.006 * depth * (0.5 + 0.5 * Math.sin(TAU * this.lfo + 1.6))) * sr;
         const rl = this.read(this.bufL, dL), rr = this.read(this.bufR, dR);
@@ -182,11 +209,17 @@ class FxPad extends AudioWorkletProcessor {
       }
 
       if (!this.frozen) { this.hL[this.w] = dl; this.hR[this.w] = dr; }
+      this.liveL[this.lw] = dl; this.liveR[this.lw] = dr; this.lw = this.lw + 1 >= this.LIVE ? 0 : this.lw + 1;
       this.w = this.w + 1 >= size ? 0 : this.w + 1;
 
-      if (insert) { oL[j] = dl + (wl - dl) * e; oR[j] = dr + (wr - dr) * e; }
-      else if (prog === 'flanger') { oL[j] = dl + wl * e; oR[j] = dr + wr * e; }
-      else { oL[j] = dl + wl; oR[j] = dr + wr; } // echoes keep ringing after release
+      let ol, or;
+      if (insert) { ol = dl + (wl - dl) * e; or = dr + (wr - dr) * e; }
+      else if (prog === 'flanger') { ol = dl + wl * e; or = dr + wr * e; }
+      else { ol = dl + wl; or = dr + wr; } // echoes keep ringing after release
+      // Effect switch: the effect's share of the sound fades to nothing and back (8 ms each way).
+      this.sg += sgDir; if (this.sg > 1) this.sg = 1; else if (this.sg < 0) this.sg = 0;
+      const sg = this.sg * this.sg * (3 - 2 * this.sg);
+      oL[j] = dl + (ol - dl) * sg; oR[j] = dr + (or - dr) * sg;
     }
     if (++this.blocks % 4 === 0) this.port.postMessage({ eng: this.eng });
     return true;
