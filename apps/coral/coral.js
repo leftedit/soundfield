@@ -10,11 +10,13 @@ import { Field, PATTERNS } from './rd.js';
   const S = store('coral.v1', { key: 9, scale: 'Pentatonic minor', oct: 1, pattern: 'coral', weather: true, tilt: false });
   const SL = [
     { id: 'scan', label: 'Scan', min: 6, max: 60, def: 20, log: true, fmt: (v) => Math.round(v) + ' s' },
-    { id: 'growth', label: 'Growth', min: 1, max: 8, def: 3, fmt: (v) => Math.round(v) + '×' },
+    { id: 'growth', label: 'Growth', min: 0.03, max: 8, def: 0.8, log: true, fmt: (v) => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + '×' },
+    { id: 'wander', label: 'Wander', min: 0, max: 1, def: 0.4 },
     { id: 'bright', label: 'Brightness', min: 0, max: 1, def: 0.45 },
     { id: 'space', label: 'Space', min: 0, max: 1, def: 0.6 },
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
   ];
+  if (!S.v2) { if (S.growth >= 3) S.growth = 0.8; S.v2 = 1; S.save(); } // growth now goes much slower
   sliders($('#sliders'), SL, S, () => apply());
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
@@ -103,28 +105,46 @@ import { Field, PATTERNS } from './rd.js';
   });
 
   // ---------- run ----------
-  let scan = 0, last = performance.now(), nextHole = 6000, nextDrop = 12000, t = 0;
+  let scan = 0, last = performance.now(), nextHole = 6000, nextDrop = 12000, t = 0, grow = 0;
   const amps = new Float32Array(48);
+  // The scan line wanders: each note's touch point sits off the straight line by a mix of random
+  // functions: a slow bend through the whole line, a smaller ripple, and per-note scatter that glides
+  // to new random places at random moments, with the occasional sudden kink. It still travels left to right.
+  const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+  const noise = (x) => { const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f); return hash(i) * (1 - s) + hash(i + 1) * s; };
+  const scat = new Float32Array(48), scatTo = new Float32Array(48), offs = new Float32Array(48), seedA = Math.random() * 100, seedB = Math.random() * 100;
+  const wanderAt = (b, nb, dt) => {
+    const w = S.wander ?? 0.4;
+    if (Math.random() < dt * (0.15 + 1.2 * w)) scatTo[b] = (Math.random() * 2 - 1) * (Math.random() < 0.12 ? 1 : 0.4); // new place, sometimes a kink
+    scat[b] += (scatTo[b] - scat[b]) * Math.min(1, dt * (0.6 + 3 * w * Math.random()));
+    const y = b / nb;
+    const bend = noise(seedA + y * 2.2 + t * 0.09), ripple = noise(seedB + y * 9 + t * 0.31);
+    return w * w * 0.22 * bend + w * 0.08 * ripple + w * w * 0.16 * scat[b]; // fraction of the width
+  };
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now; t += dt;
     const P = PATTERNS[S.pattern];
     let F = P.F, k = P.k;
     if (S.weather) { // slow chemical weather: the balance drifts, and now and then a drop falls
       F += 0.0018 * Math.sin(t * TAU / 37); k += 0.0010 * Math.sin(t * TAU / 53 + 1);
-      if ((nextHole -= dt * 1000) <= 0) { nextHole = 5000 + Math.random() * 8000; const x = Math.random() * GW, y = Math.random() * GH, r = 4 + Math.random() * 5;
+      const wx = clamp(S.growth / 2, 0.15, 1); // slow growth: holes and drops come less often too
+      if ((nextHole -= dt * 1000 * wx) <= 0) { nextHole = 5000 + Math.random() * 8000; const x = Math.random() * GW, y = Math.random() * GH, r = 4 + Math.random() * 5;
         for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (i >= 0 && j >= 0 && i < GW && j < GH && Math.hypot(i - x, j - y) < r) { field.v[j * GW + i] = 0; field.u[j * GW + i] = 1; } }
-      if ((nextDrop -= dt * 1000) <= 0) { nextDrop = 9000 + Math.random() * 12000; field.seed(Math.random() * GW, Math.random() * GH, 2.5); }
+      if ((nextDrop -= dt * 1000 * wx) <= 0) { nextDrop = 9000 + Math.random() * 12000; field.seed(Math.random() * GW, Math.random() * GH, 2.5); }
     }
     if (S.tilt) { F += ty * 0.006; k += tx * 0.0025; }
     field.F = clamp(F, 0.005, 0.09); field.k = clamp(k, 0.04, 0.07);
-    field.step(Math.round(S.growth));
+    grow += S.growth; const n = Math.floor(grow); grow -= n; // fractional growth: slower than one step a frame
+    field.step(Math.min(n, 8));
     const mv = field.mean();
     if (mv < 0.002) for (let i = 0; i < 3; i++) field.seed(Math.random() * GW, Math.random() * GH, 3); // never let it die out
 
     // Read the field under the scan line: each band of rows is one note.
     scan = (scan + dt / S.scan) % 1;
-    const col = Math.floor(scan * GW), nb = freqs.length, v = field.v;
+    const nb = freqs.length, v = field.v;
     for (let b = 0; b < nb; b++) {
+      offs[b] = wanderAt(b, nb, dt);
+      const col = ((Math.floor((scan + offs[b]) * GW) % GW) + GW) % GW;
       const y0 = Math.floor(GH - (b + 1) * GH / nb), y1 = Math.floor(GH - b * GH / nb);
       let s = 0, c = 0;
       for (let y = y0; y < y1; y++) for (let dx = -1; dx <= 1; dx++) { s += v[y * GW + ((col + dx + GW) % GW)]; c++; }
@@ -138,13 +158,19 @@ import { Field, PATTERNS } from './rd.js';
     octx.putImageData(img, 0, 0);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     g.drawImage(off, 0, 0, W, H);
-    const sx = (col + 0.5) / GW * W;
-    const grd = g.createLinearGradient(sx - 30, 0, sx + 4, 0); grd.addColorStop(0, 'rgba(251,238,230,0)'); grd.addColorStop(1, 'rgba(251,238,230,0.14)');
-    g.fillStyle = grd; g.fillRect(sx - 30, 0, 34, H);
-    g.fillStyle = 'rgba(251,238,230,0.75)'; g.fillRect(sx, 0, 1.5, H);
-    for (let b = 0; b < nb; b++) { // sounding notes glow along the scan line
+    // The line through the touch points (bottom to top), broken where it wraps round the edge.
+    const px = (b) => ((((scan + offs[b]) % 1) + 1) % 1) * W, py = (b) => H - (b + 0.5) * H / nb;
+    const trace = () => {
+      g.beginPath(); let px0 = px(0); g.moveTo(px0, H); g.lineTo(px0, py(0));
+      for (let b = 1; b < nb; b++) { const x = px(b), y = py(b); if (Math.abs(x - px0) > W / 2) g.moveTo(x, y); else { const my = (py(b - 1) + y) / 2; g.bezierCurveTo(px0, my, x, my, x, y); } px0 = x; }
+      g.lineTo(px0, 0);
+    };
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    trace(); g.strokeStyle = 'rgba(251,238,230,0.08)'; g.lineWidth = 14; g.stroke();
+    g.strokeStyle = 'rgba(251,238,230,0.7)'; g.lineWidth = 1.5; g.stroke();
+    for (let b = 0; b < nb; b++) { // sounding notes glow at their touch points
       if (amps[b] < 0.02) continue;
-      const y = H - (b + 0.5) * H / nb;
+      const y = py(b), sx = px(b);
       g.beginPath(); g.arc(sx, y, 2 + amps[b] * 6, 0, TAU); g.fillStyle = `rgba(255,111,145,${0.3 + 0.7 * amps[b]})`; g.fill();
     }
     const top = g.createLinearGradient(0, 0, 0, 96); top.addColorStop(0, 'rgba(16,24,42,0.8)'); top.addColorStop(1, 'rgba(16,24,42,0)'); g.fillStyle = top; g.fillRect(0, 0, W, 96);
