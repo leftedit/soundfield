@@ -111,3 +111,29 @@ export function followTransport(fn) {
     was = on;
   });
 }
+
+// ---------- Reset: every instrument's settings sheet gets a button that puts it back to how it started ----------
+// Settings live in this browser's localStorage under "<instrument>.…" keys (no cookies). Reels' loop library
+// (IndexedDB) is kept. Two taps, so it can't happen by accident. In the Session only that instrument restarts.
+const appName = (location.pathname.match(/\/apps\/([a-z]+)\//) || [])[1];
+if (!isHost && appName && appName !== 'lab') {
+  const add = () => {
+    const sheet = document.getElementById('sheet'); if (!sheet || document.getElementById('resetApp')) return;
+    const name = document.title.split(/[·|–-]/)[0].trim() || appName;
+    const p = document.createElement('p'); p.className = 'hint';
+    p.innerHTML = `<button id="resetApp" type="button">Reset ${name}</button> <span id="resetNote"></span>`;
+    sheet.appendChild(p);
+    const btn = p.firstElementChild, note = p.lastElementChild; let armed = 0;
+    btn.addEventListener('click', () => {
+      if (performance.now() - armed > 4000) { // first tap: ask
+        armed = performance.now(); btn.textContent = `Tap again to reset ${name}`;
+        note.textContent = `Every setting${appName === 'undertow' ? ', pattern' : ''} and effect goes back to the start${appName === 'reels' ? '; your loops stay' : ''}.`;
+        setTimeout(() => { if (performance.now() - armed >= 4000) { btn.textContent = `Reset ${name}`; note.textContent = ''; } }, 4100);
+        return;
+      }
+      for (const k of Object.keys(localStorage)) if (k.startsWith(appName + '.')) localStorage.removeItem(k);
+      if (inFrame && window.parent.__session.reloadApp) window.parent.__session.reloadApp(appId); else location.reload();
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+}

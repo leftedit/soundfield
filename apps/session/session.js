@@ -17,7 +17,10 @@ import { epochNow } from '../../packages/core-audio/session.js';
     { id: 'choir', name: 'Choir', src: '../choir/index.html', col: '232,196,106', about: 'A choir of voices that drift into tune on the chords of the session key.' },
     { id: 'lattice', name: 'Lattice', src: '../lattice/index.html', col: '242,193,78', about: 'Pure-tuned chords to play by hand, rooted on the session key.' },
   ];
-  const S = store('session.v1', { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] });
+  // Remembered in this browser's localStorage (no cookies): the session here, and each instrument's own settings.
+  const hadSession = localStorage.getItem('session.v1') != null;
+  const DEFAULTS = { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] };
+  const S = store('session.v1', structuredClone(DEFAULTS));
   S.open = (S.open || []).filter((id) => APPS.some((a) => a.id === id));
   const isOpen = (id) => S.open.includes(id);
   if (!SCALES[S.scale]) S.scale = 'Pentatonic major';
@@ -285,6 +288,23 @@ import { epochNow } from '../../packages/core-audio/session.js';
   }
   $('#begin').addEventListener('click', begin);
 
+  // ---------- starting: carry on from last time, or start fresh ----------
+  if (hadSession) {
+    const names = S.open.map((id) => APPS.find((a) => a.id === id)?.name).filter(Boolean);
+    $('#last').innerHTML = `<b>Last time</b>: ${S.tempo} bpm, ${NOTE_NAMES[S.key]} ${S.scale.toLowerCase()}${names.length ? ', with ' + names.join(', ') : ''}.`;
+    $('#begin').textContent = 'Continue last session'; $('#fresh').hidden = false; $('#last').hidden = false;
+  }
+  // Start fresh: the session and every instrument back to how they started (Reels' loop library stays).
+  $('#fresh').addEventListener('click', () => {
+    for (const k of Object.keys(localStorage)) if (k === 'session.v1' || APPS.some((a) => k.startsWith(a.id + '.'))) localStorage.removeItem(k);
+    for (const k of Object.keys(S)) if (k !== 'save') delete S[k];
+    Object.assign(S, structuredClone(DEFAULTS));
+    for (const a of APPS) S.mix[a.id] = { db: 0, muted: false, solo: false, pan: 0 };
+    session.clock.bpm = S.tempo; session.key = { key: S.key, scale: S.scale }; S.save();
+    syncTop(); syncOpen();
+    begin();
+  });
+
   // ---------- opening and closing instruments (each open one costs battery, so only what you use) ----------
   $('#track').innerHTML = APPS.map((a) => `<div class="pane" id="pane-${a.id}" style="--c:rgb(${a.col})"></div>`).join('');
   function showClosed(id) {
@@ -299,6 +319,19 @@ import { epochNow } from '../../packages/core-audio/session.js';
     if (!isOpen(id)) { S.open.push(id); S.save(); }
     syncOpen();
   }
+  // An instrument's own Reset: close it and open it again (its settings are already cleared).
+  session.reloadApp = (id) => {
+    const f = frames[id], ch = channels[id]; if (!f) return;
+    if (ch) { ch.closing = true; apply(id); }
+    setTimeout(() => {
+      const win = f.contentWindow;
+      try { win?.__sessionClose?.(); } catch {}
+      for (const type in listeners) for (const [fn, w] of [...listeners[type]]) if (w === win) listeners[type].delete(fn);
+      for (const k of Object.keys(localStorage)) if (k.startsWith(id + '.')) localStorage.removeItem(k); // anything saved while it faded
+      if (ch) { ch.closing = false; ch.own = false; apply(id); }
+      openApp(id);
+    }, 160);
+  };
   function closeApp(id) {
     const f = frames[id], ch = channels[id];
     S.open = S.open.filter((x) => x !== id); S.save();
