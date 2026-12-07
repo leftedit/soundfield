@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1b1914">
+<title>Lattice</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../packages/ui/shell.css">
+<style>
+/* VOICE: calm, clear, a little mathematical; a map you can play.
+   IDEA: the Tonnetz, a honeycomb of notes where every triangle is a chord and every step is consonant.
+   COLOUR: warm charcoal, parchment ink, gold where you touch. */
+:root{--bg:#1b1914;--bg2:#24211a;--ink:#f3ead8;--dim:#b0a58e;--acc:#f2c14e;--on-acc:#2a1f00}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Lattice of notes: touch a note or a triangle (a chord), slide to move between chords"></canvas>
+<div class="bar">
+  <div class="name">Lattice <small>harmonic geometry v1.0</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
+</div>
+<section id="fx"></section>
+<div class="dock">
+  <select id="sound" aria-label="Sound"><option value="glass">Glass</option><option value="bow">Bow</option><option value="air">Air</option></select>
+  <button id="latch" type="button" aria-pressed="false" title="Chords keep sounding after you let go, until you touch again">Latch</button>
+  <button id="bass" type="button" aria-pressed="true" title="Add the chord's root an octave below">Bass</button>
+</div>
+<section id="sheet" class="sheet" aria-label="Settings">
+  <h2>Settings <button id="close" type="button">Done</button></h2>
+  <div class="pair">
+    <select id="key" aria-label="Key"></select>
+    <select id="oct" aria-label="Octave"><option value="2">Low</option><option value="3">Mid</option><option value="4">High</option></select>
+    <span></span>
+  </div>
+  <div id="sliders"></div>
+  <div class="row"><label for="cents">Show tuning</label><input id="cents" type="checkbox"><output></output></div>
+  <p class="hint">Every step on this map sounds good. Right is a perfect fifth up, up-right a major third up, down-right a minor third up. Each triangle is a chord: point-up triangles are major, point-down are minor. Touch a dot for one note, a triangle for its chord. Slide across: the notes the two chords share keep ringing while the others move, so changes are smooth. The further you travel from the centre (the key note), the more tension.</p>
+  <p class="hint">Tuning comes from position, not from a keyboard: each note is a pure ratio of fifths and thirds, so every chord rings without beating. The same note name can sit in different places with slightly different tuning (by about a fifth of a semitone, the "comma"); Show tuning displays how far each one is from a piano's.</p>
+  <p class="hint">Latch keeps chords sounding after you lift your finger until you touch again. Bass adds the chord's root an octave below. Several fingers play several chords.</p>
+  <p class="hint"><a href="../../index.html">All tools</a></p>
+</section>
+<div id="intro"><div class="card">
+  <h1>Lattice</h1>
+  <p>A honeycomb of notes where you can't play a wrong one. Every triangle is a chord.</p>
+  <ul><li>Touch a triangle for a chord, a dot for one note.</li><li>Slide to move between chords smoothly.</li><li>Pure tuning: every chord rings without beating.</li></ul>
+  <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
+</div></div>
+<script type="module" src="./lattice.js"></script>
+</body>
+</html>

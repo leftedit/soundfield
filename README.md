@@ -6,6 +6,10 @@ Browser touch instruments, Android-first. Plain ES modules, no build step.
 packages/core-audio   AudioContext setup, worklet loading, reverb IR, wake lock, scales
 packages/gesture      Pointer Events → per-finger features (position, velocity, contact size, pressure)
 apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable), with 11 sounds
+apps/coral            Chemical score: Gray-Scott reaction-diffusion read by a scan line as a tone bank
+apps/choir            Kuramoto choir: 96 coupled voices that phase-lock into just intonation
+apps/lattice          Harmonic geometry: a just-intonation Tonnetz; triangles are chords
+packages/ui           Shared page shell and helpers for the newer instruments
 apps/lab              Latency lab: device info, touch capabilities, tap-to-sound + loopback latency, DSP headroom
 ```
 

@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: calm workshop shelf.
-   IDEA: two instruments on a bench; one to play, one to measure the room it plays in.
+   IDEA: instruments on a bench, and a lab to measure the room they play in.
    PICTURE: the Drift loop drawn large as the cover.
    COLOUR and TYPE: deep sea teal, bone white, coral accent; Instrument Sans.
    LAYOUT: one column on phones, two cards side by side above 700px. */
@@ -35,7 +35,7 @@ small{color:var(--dim);display:block;margin-top:28px}
 <body>
 <main>
   <h1>Soundfield tools</h1>
-  <p>Touch instruments for Android phones, built in the browser. Prototype stage: an ambient instrument, a rhythm instrument, and the lab that measures how each phone performs.</p>
+  <p>Touch instruments for Android phones, built in the browser. Prototype stage: five instruments, and the lab that measures how each phone performs.</p>
   <svg class="cover" viewBox="-100 -100 200 200" aria-hidden="true">
     <defs><radialGradient id="g"><stop offset="0" stop-color="#ff8a6b" stop-opacity=".18"/><stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/></radialGradient></defs>
     <circle r="96" fill="url(#g)"/>
@@ -45,6 +45,9 @@ small{color:var(--dim);display:block;margin-top:28px}
   <div class="grid">
     <a class="card" href="apps/drift/index.html"><h2>Drift</h2><p>Ambient instrument. A glowing loop of springs whose shape is the sound; pull it, let it ring, add voices.</p><span>Play Drift</span></a>
     <a class="card" href="apps/pulse/index.html"><h2>Pulse</h2><p>Rhythm instrument. An orrery of drums that pull themselves into a groove; scrub a body and hear it fall back in.</p><span>Play Pulse</span></a>
+    <a class="card" href="apps/coral/index.html"><h2>Coral</h2><p>A chemical reaction grows coral across the screen and a scan line reads it as a score. Seed it with a touch; it keeps growing on its own.</p><span>Play Coral</span></a>
+    <a class="card" href="apps/choir/index.html"><h2>Choir</h2><p>Ninety-six voices that pull each other into tune. Drag up and a shimmering cloud suddenly locks into pure harmony.</p><span>Play Choir</span></a>
+    <a class="card" href="apps/lattice/index.html"><h2>Lattice</h2><p>A honeycomb of notes where every triangle is a chord and nothing is wrong. Slide between chords in pure tuning.</p><span>Play Lattice</span></a>
     <a class="card" href="apps/lab/index.html"><h2>Latency lab</h2><p>Measures touch-to-sound delay, touchscreen detail and processing headroom on this phone. Copy the report back to Claude.</p><span>Open the lab</span></a>
   </div>
   <small>v0 · Ensemble play comes later.</small>

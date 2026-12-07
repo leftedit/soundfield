@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#10182a">
+<title>Coral</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../packages/ui/shell.css">
+<style>
+/* VOICE: slow, organic, a little uncanny; a living score.
+   IDEA: a chemical reaction grows coral across the screen and a scan line reads it as music.
+   COLOUR: deep ocean navy, coral pink growth, warm cream where it is densest. */
+:root{--bg:#10182a;--bg2:#162138;--ink:#fbeee6;--dim:#a6b0c6;--acc:#ff6f91;--on-acc:#2b0a14}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Coral field: touch to seed growth"></canvas>
+<div class="bar">
+  <div class="name">Coral <small>chemical score v1.0</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
+</div>
+<section id="fx"></section>
+<div class="dock">
+  <select id="pattern" aria-label="Pattern"></select>
+  <button id="erase" type="button" aria-pressed="false" title="Touch wipes the field clear instead of seeding it">Erase</button>
+  <button id="weather" type="button" aria-pressed="true" title="The chemistry drifts slowly and drops fall, so it never settles">Weather</button>
+</div>
+<section id="sheet" class="sheet" aria-label="Settings">
+  <h2>Settings <button id="close" type="button">Done</button></h2>
+  <div class="pair">
+    <select id="key" aria-label="Key"></select>
+    <select id="scale" aria-label="Scale"></select>
+    <select id="oct" aria-label="Octave"><option value="1">Low</option><option value="2">Mid</option><option value="3">High</option></select>
+  </div>
+  <div id="sliders"></div>
+  <div class="row"><label for="tilt">Tilt stirs</label><input id="tilt" type="checkbox"><output></output></div>
+  <p class="hint">Two chemicals react and spread across the field; where they meet, patterns grow like coral. The scan line sweeps left to right and plays what it crosses: low notes at the bottom, high at the top, brighter growth louder. It keeps growing on its own after you lift your finger.</p>
+  <p class="hint">Touch to seed new growth; with Erase on, touch clears a path instead. Each pattern is a different balance of the chemistry. Weather keeps it drifting: the balance slowly shifts and now and then a drop clears a hole that grows back. Tilt stirs the chemistry while you hold the phone at an angle.</p>
+  <p class="hint"><button id="clear" type="button">Clear and reseed</button> &nbsp; <a href="../../index.html">All tools</a></p>
+</section>
+<div id="intro"><div class="card">
+  <h1>Coral</h1>
+  <p>A chemical reaction grows across the screen, and a scan line reads it as a score.</p>
+  <ul><li>Touch to seed growth; it spreads on its own.</li><li>Low notes at the bottom, high at the top.</li><li>Pick a pattern below: coral, cells, mazes, waves.</li></ul>
+  <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
+</div></div>
+<script type="module" src="./coral.js"></script>
+</body>
+</html>
