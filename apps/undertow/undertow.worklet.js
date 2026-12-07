@@ -45,6 +45,12 @@ class Undertow extends AudioWorkletProcessor {
       case 'p': { const { type, ...rest } = m; Object.assign(this.P, rest); break; }
       case 'pat': if (m.queued && this.playing) this.next = m; else { this.steps = m.steps; this.len = m.len; } break;
       case 'tempo': this.bpm = m.bpm; this.swing = m.swing; break;
+      case 'clock': { // in a Session: steps come from the shared clock (beat at context time `at`)
+        const was = this.clock?.running; this.clock = m.clock; this.bpm = m.clock.bpm;
+        if (m.clock.running && !was) { this.g = null; this.idx = -1; if (this.next) { this.steps = this.next.steps; this.len = this.next.len; this.next = null; } }
+        this.playing = m.clock.running; if (!this.playing && !this.live) this.off();
+        break;
+      }
       case 'play':
         this.playing = m.on; this.idx = -1; this.cnt = 0; if (this.next) { this.steps = this.next.steps; this.len = this.next.len; this.next = null; }
         if (!m.on && !this.live) this.off();
@@ -109,7 +115,19 @@ class Undertow extends AudioWorkletProcessor {
 
     for (let j = 0; j < n; j++) {
       // ---- sequencer ----
-      if (this.playing) {
+      const C = this.clock;
+      if (C && C.running) { // the 16th we are on, from the shared beat (odd 16ths pushed late by swing)
+        const t = (currentFrame + j) / sr;
+        if (t >= C.at) {
+          const q = (C.beat + (t - C.at) * C.bpm / 60) * 4, pair = Math.floor(q / 2), g = 2 * pair + (q - 2 * pair < 1 + this.swing ? 0 : 1);
+          if (g !== this.g) {
+            this.g = g; let i = ((g % this.len) + this.len) % this.len;
+            if (i === 0) { if (this.next) { this.steps = this.next.steps; this.len = this.next.len; this.next = null; } this.wrapped = true; }
+            this.idx = i; this.trigger(i);
+          }
+        }
+        if (this.gateCnt > 0 && --this.gateCnt <= 0 && this.live == null) this.off();
+      } else if (this.playing && !C) {
         if (--this.cnt <= 0) {
           let i = this.idx + 1;
           if (i >= this.len) { i = 0; if (this.next) { this.steps = this.next.steps; this.len = this.next.len; this.next = null; } this.wrapped = true; }

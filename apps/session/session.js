@@ -10,11 +10,12 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   const APPS = [
     { id: 'drift', name: 'Drift', src: '../drift/index.html', col: '255,138,107' },
     { id: 'pulse', name: 'Pulse', src: '../pulse/index.html', col: '232,67,46' },
+    { id: 'undertow', name: 'Undertow', src: '../undertow/index.html', col: '232,116,63' },
   ];
-  const S = store('session.v1', { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {} });
+  const S = store('session.v1', { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0 });
   if (!SCALES[S.scale]) S.scale = 'Pentatonic major';
-  for (const a of APPS) S.mix[a.id] ||= { db: 0, muted: false };
-  let ctx = null, master = null;
+  for (const a of APPS) S.mix[a.id] = { db: 0, muted: false, solo: false, pan: 0, ...(S.mix[a.id] || {}) };
+  let ctx = null, master = null, masterFader = null;
   const frames = [];
 
   // ---------- the session object the instruments talk to ----------
@@ -46,40 +47,46 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
     // A mixer channel, shaped like a master stage so an instrument can use it unchanged.
     channel(id) {
       if (channels[id]) return channels[id].api;
-      const input = new GainNode(ctx), fader = new GainNode(ctx), muteG = new GainNode(ctx), an = new AnalyserNode(ctx, { fftSize: 512 });
-      input.connect(fader).connect(muteG).connect(master.input); muteG.connect(an);
-      const buf = new Float32Array(512), m = S.mix[id] || (S.mix[id] = { db: 0, muted: false });
+      const input = new GainNode(ctx), fader = new GainNode(ctx), pan = new StereoPannerNode(ctx), muteG = new GainNode(ctx), an = new AnalyserNode(ctx, { fftSize: 512 });
+      input.connect(fader).connect(pan).connect(muteG).connect(masterFader); muteG.connect(an);
+      const buf = new Float32Array(512);
       const peak = () => { an.getFloatTimeDomainData(buf); let p = 0; for (const x of buf) { const a = x < 0 ? -x : x; if (a > p) p = a; } return p; };
-      const ch = { fader, muteG, an, peak, own: false, api: null };
+      const ch = { fader, pan, muteG, an, peak, own: false, api: null };
       ch.api = {
         input, ceiling: master.ceiling,
         get muted() { return ch.own; },
         get meter() { return { peak: peak(), gr: master.meter.gr }; },
         mute(on) { ch.own = on; apply(id); }, // the instrument's own mute button
       };
-      channels[id] = ch; apply(id); renderMix();
+      channels[id] = ch; apply(id);
       return ch.api;
     },
   };
+  // Mute, solo (any solo silences the channels that aren't soloed), pan and level.
   function apply(id) {
     const ch = channels[id]; if (!ch) return; const m = S.mix[id], t = ctx.currentTime;
-    ch.fader.gain.setTargetAtTime(m.db <= -40 ? 0 : Math.pow(10, m.db / 20), t, 0.03);
-    ch.muteG.gain.setTargetAtTime(m.muted || ch.own ? 0 : 1, t, m.muted || ch.own ? 0.004 : 0.06);
+    const anySolo = APPS.some((a) => S.mix[a.id].solo), off = m.muted || ch.own || (anySolo && !m.solo);
+    ch.fader.gain.setTargetAtTime(dbGain(m.db), t, 0.03);
+    ch.pan.pan.setTargetAtTime(m.pan, t, 0.03);
+    ch.muteG.gain.setTargetAtTime(off ? 0 : 1, t, off ? 0.004 : 0.06);
   }
+  const applyAll = () => { for (const a of APPS) apply(a.id); if (masterFader) masterFader.gain.setTargetAtTime(dbGain(S.masterDb), ctx.currentTime, 0.03); };
 
   // ---------- top bar: play, the instruments (tap or swipe), tempo and key, mixer ----------
   $('#tabs').innerHTML = APPS.map((a, i) => `<button type="button" data-i="${i}" style="--c:rgb(${a.col})"><span class="dot"></span>${a.name}</button>`).join('');
-  iconBtn($('#play'), S.running ? 'stop' : 'play', S.running ? 'Stop' : 'Play'); iconBtn($('#mixBtn'), 'mix', 'Mixer, tempo and key'); linkPanel($('#mixBtn'), $('#mix'));
+  iconBtn($('#play'), S.running ? 'stop' : 'play', S.running ? 'Stop' : 'Play'); iconBtn($('#mixBtn'), 'mix', 'Mixer'); linkPanel($('#mixBtn'), $('#mix')); iconBtn($('#setBtn'), 'settings', 'Tempo and key'); linkPanel($('#setBtn'), $('#set'));
   function syncTop() {
     const on = session.clock.running;
     iconBtn($('#play'), on ? 'stop' : 'play', on ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(on));
-    $('#tempoOut').textContent = session.clock.bpm + ' bpm'; $('#s-tempo').value = session.clock.bpm;
+    $('#tempoOut').textContent = session.clock.bpm + ' bpm'; $('#s-tempo').value = session.clock.bpm; $('#o-tempo').textContent = session.clock.bpm;
     $('#keyOut').textContent = NOTE_NAMES[session.key.key] + ' ' + session.key.scale.toLowerCase();
     $('#key').value = session.key.key; $('#scale').value = session.key.scale;
   }
   $('#play').addEventListener('click', () => ready && session.setRunning(!session.clock.running));
-  $('#mixBtn').addEventListener('click', () => $('#mix').classList.toggle('open'));
+  $('#mixBtn').addEventListener('click', () => { $('#set').classList.remove('open'); $('#mix').classList.toggle('open'); });
   $('#mixDone').addEventListener('click', () => $('#mix').classList.remove('open'));
+  $('#setBtn').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#set').classList.toggle('open'); });
+  $('#setDone').addEventListener('click', () => $('#set').classList.remove('open'));
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
   $('#key').addEventListener('change', (e) => session.setKey(+e.target.value));
@@ -97,22 +104,88 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   // Swipe along the top bar to move between instruments (the instruments keep the rest of the screen).
   let sx = null, swiped = false;
   const bar = $('.sbar');
-  bar.addEventListener('pointerdown', (e) => { if (e.target.closest('#play,#mixBtn')) return; sx = e.clientX; swiped = false; $('#track').style.transition = 'none'; });
+  bar.addEventListener('pointerdown', (e) => { if (e.target.closest('#play,#mixBtn,#setBtn')) return; sx = e.clientX; swiped = false; $('#track').style.transition = 'none'; });
   bar.addEventListener('pointermove', (e) => { if (sx == null) return; const dx = e.clientX - sx; if (Math.abs(dx) > 8) swiped = true; if (swiped) $('#track').style.transform = `translateX(calc(${-S.focus * 100}vw + ${dx}px))`; });
   const end = (e) => { if (sx == null) return; const dx = e.clientX - sx; sx = null; if (swiped) focus(S.focus + (dx < -50 ? 1 : dx > 50 ? -1 : 0)); setTimeout(() => { swiped = false; }, 0); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
 
-  // ---------- mixer ----------
-  function renderMix() {
-    $('#faders').innerHTML = APPS.map((a) => { const m = S.mix[a.id]; return `<div class="ch" style="--c:rgb(${a.col})"><span class="nm">${a.name}</span>
-      <input type="range" min="-40" max="6" step="0.5" value="${m.db}" data-id="${a.id}" aria-label="${a.name} level"><output id="db-${a.id}">${fmtDb(m.db)}</output>
-      <button type="button" data-mute="${a.id}" aria-pressed="${m.muted}">Mute</button><canvas class="mt" id="mt-${a.id}" width="200" height="6"></canvas></div>`; }).join('');
+  // ---------- mixer: console strips like Pulse's (pan, mute, solo, fader), and a master fader ----------
+  const MIN_DB = -40;
+  const dbGain = (db) => (db <= MIN_DB ? 0 : Math.pow(10, db / 20));
+  // Console fader law: the top three quarters cover −20…+12 dB, the bottom quarter −40…−20, the very bottom is off.
+  const posToDb = (p) => (p < 0.02 ? MIN_DB : p < 0.25 ? -40 + ((p - 0.02) / 0.23) * 20 : -20 + ((p - 0.25) / 0.75) * 32);
+  const dbToPos = (db) => (db <= MIN_DB ? 0 : db < -20 ? 0.02 + ((db + 40) / 20) * 0.23 : 0.25 + ((db + 20) / 32) * 0.75);
+  const snapDb = (db) => { const r = Math.round(db * 2) / 2; return Math.abs(r) < 0.75 ? 0 : r; }; // a gentle detent at 0 dB
+  const fmtDb = (db) => (db <= MIN_DB ? '−∞' : (db > 0 ? '+' : '') + db.toFixed(1));
+  const fmtPan = (p) => (Math.abs(p) < 0.03 ? 'C' : (p < 0 ? 'L ' : 'R ') + Math.round(Math.abs(p) * 100));
+  const TICKS = [[12, '+12'], [6, '+6'], [0, '0'], [-6, '−6'], [-12, '−12'], [-20, '−20'], [-30, '−30'], [MIN_DB, '−∞']];
+  const scaleHtml = TICKS.map(([db, l]) => `<span style="bottom:${(dbToPos(db) * 100).toFixed(1)}%">${l}</span>`).join('');
+  // Drag up or down (relative, for fine control); double-tap resets; arrow keys step.
+  function dragCtl(el, { get, set, reset, span = 176, step = 0.02, both = false }) {
+    let start = null, lastTap = 0;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); el.focus({ preventScroll: true }); try { el.setPointerCapture(e.pointerId); } catch {}
+      const now = performance.now(); if (now - lastTap < 300) { reset(); lastTap = 0; start = null; return; }
+      lastTap = now; start = { x: e.clientX, y: e.clientY, v: get() };
+    });
+    el.addEventListener('pointermove', (e) => { if (!start) return; set(clamp(start.v + ((start.y - e.clientY) + (both ? e.clientX - start.x : 0)) / span, 0, 1)); });
+    const end = () => { start = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('keydown', (e) => { const k = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step }[e.key]; if (k) { e.preventDefault(); set(clamp(get() + k, 0, 1)); } });
   }
-  const fmtDb = (d) => (d <= -40 ? 'off' : (d > 0 ? '+' : '') + d.toFixed(1) + ' dB');
-  $('#faders').addEventListener('input', (e) => { const id = e.target.dataset.id; if (!id) return; S.mix[id].db = +e.target.value; $('#db-' + id).textContent = fmtDb(S.mix[id].db); apply(id); S.save(); });
-  $('#faders').addEventListener('click', (e) => { const id = e.target.dataset.mute; if (!id) return; S.mix[id].muted = !S.mix[id].muted; e.target.setAttribute('aria-pressed', String(S.mix[id].muted)); apply(id); S.save(); });
-  $('#faders').addEventListener('dblclick', (e) => { const id = e.target.dataset?.id; if (!id) return; S.mix[id].db = 0; e.target.value = 0; $('#db-' + id).textContent = fmtDb(0); apply(id); S.save(); });
-  renderMix();
+  const faderHtml = (id, label) => `<div class="fz"><div class="scale" aria-hidden="true">${scaleHtml}</div>
+    <div class="fader" id="f-${id}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="-40" aria-valuemax="12"><div class="slot"></div><div class="cap" id="cap-${id}"></div></div>
+    <div class="meter" aria-hidden="true"><i id="mt-${id}"></i></div></div>`;
+  $('#channels').innerHTML = APPS.map((a) => `
+    <div class="strip" id="ch-${a.id}" style="--c:rgb(${a.col})">
+      <div class="sh"><span class="sw"></span><span class="nm">${a.name}</span></div>
+      <div class="knob" id="pan-${a.id}" role="slider" tabindex="0" aria-label="${a.name} pan" aria-valuemin="-100" aria-valuemax="100"><i></i></div>
+      <output class="ro" id="po-${a.id}"></output>
+      <div class="ms"><button class="tog m" id="m-${a.id}" type="button" aria-label="Mute ${a.name}" aria-pressed="false">M</button><button class="tog s" id="s-${a.id}" type="button" aria-label="Solo ${a.name}" aria-pressed="false">S</button></div>
+      ${faderHtml(a.id, a.name + ' level')}
+      <output class="ro" id="lo-${a.id}"></output>
+    </div>`).join('') + `
+    <div class="strip master" id="ch-master">
+      <div class="sh"><span class="nm">Master</span></div>
+      ${faderHtml('master', 'Master level')}
+      <output class="ro" id="lo-master"></output>
+    </div>`;
+  function syncMix() {
+    const anySolo = APPS.some((a) => S.mix[a.id].solo);
+    for (const a of APPS) {
+      const m = S.mix[a.id], own = channels[a.id]?.own;
+      $('#m-' + a.id).setAttribute('aria-pressed', String(m.muted)); $('#s-' + a.id).setAttribute('aria-pressed', String(m.solo));
+      $('#ch-' + a.id).classList.toggle('off', m.muted || !!own || (anySolo && !m.solo));
+      $('#lo-' + a.id).textContent = fmtDb(m.db); placeFader(a.id, m.db);
+      $('#po-' + a.id).textContent = fmtPan(m.pan);
+      const k = $('#pan-' + a.id); k.firstElementChild.style.transform = `rotate(${m.pan * 135}deg)`; k.setAttribute('aria-valuenow', String(Math.round(m.pan * 100))); k.setAttribute('aria-valuetext', fmtPan(m.pan));
+    }
+    $('#lo-master').textContent = fmtDb(S.masterDb); placeFader('master', S.masterDb);
+  }
+  function placeFader(id, db) {
+    $('#cap-' + id).style.top = `${(1 - dbToPos(db)) * 100}%`;
+    const f = $('#f-' + id); f.setAttribute('aria-valuenow', String(db <= MIN_DB ? -40 : db)); f.setAttribute('aria-valuetext', db <= MIN_DB ? 'off' : `${fmtDb(db)} dB`);
+  }
+  const changed = () => { S.save(); if (ctx) applyAll(); syncMix(); };
+  for (const a of APPS) {
+    const m = S.mix[a.id];
+    dragCtl($('#f-' + a.id), { get: () => dbToPos(m.db), set: (v) => { m.db = snapDb(posToDb(v)); changed(); }, reset: () => { m.db = 0; changed(); } });
+    dragCtl($('#pan-' + a.id), { get: () => (m.pan + 1) / 2, set: (v) => { m.pan = Math.abs(v * 2 - 1) < 0.03 ? 0 : v * 2 - 1; changed(); }, reset: () => { m.pan = 0; changed(); }, span: 120, both: true });
+    $('#m-' + a.id).addEventListener('click', () => { m.muted = !m.muted; changed(); });
+    $('#s-' + a.id).addEventListener('click', () => { m.solo = !m.solo; changed(); });
+  }
+  const MASTER_MAX = dbToPos(6);
+  dragCtl($('#f-master'), { get: () => dbToPos(S.masterDb), set: (v) => { S.masterDb = snapDb(posToDb(Math.min(v, MASTER_MAX))); changed(); }, reset: () => { S.masterDb = 0; changed(); } });
+  syncMix();
+  // Meters: post-fader peak, −48…0 dBFS, with a falling hold.
+  const hold = {};
+  function drawMeters() {
+    const set = (id, peak) => {
+      hold[id] = Math.max(peak, (hold[id] || 0) * 0.9); const db = 20 * Math.log10(Math.max(hold[id], 1e-5)), el = $('#mt-' + id);
+      el.style.height = `${clamp((db + 48) / 48, 0, 1) * 100}%`; el.style.background = db > -3 ? '#e8432e' : db > -12 ? '#d99a1e' : '#4f8a5b';
+    };
+    for (const a of APPS) set(a.id, channels[a.id] ? channels[a.id].peak() : 0);
+    set('master', master?.meter?.peak || 0);
+  }
 
   // ---------- start ----------
   let ready = false;
@@ -120,6 +193,7 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
     try {
       ctx = await createContext(); session.ctx = ctx;
       master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
+      masterFader = new GainNode(ctx); masterFader.connect(master.input); applyAll();
       session.clock.at = ctx.currentTime + 0.1; session.clock.beat = 0;
       window.__session = session;
       autoSuspend(ctx); keepAwake();
@@ -134,10 +208,10 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   const tabDots = () => $('#tabs').querySelectorAll('.dot');
   function frame() {
     if (ready) APPS.forEach((a, i) => {
-      const ch = channels[a.id]; if (!ch) return; const p = ch.peak(), lv = clamp((20 * Math.log10(Math.max(p, 1e-5)) + 48) / 48, 0, 1);
+      const ch = channels[a.id]; if (!ch) return; const lv = clamp((20 * Math.log10(Math.max(ch.peak(), 1e-5)) + 48) / 48, 0, 1);
       const d = tabDots()[i]; if (d) d.style.opacity = String(0.3 + 0.7 * lv);
-      const cv = $('#mt-' + a.id); if (cv && $('#mix').classList.contains('open')) { const g = cv.getContext('2d'); g.clearRect(0, 0, 200, 6); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 0, 200, 6); g.fillStyle = `rgb(${a.col})`; g.fillRect(0, 0, 200 * lv, 6); }
     });
+    if (ready && $('#mix').classList.contains('open')) { drawMeters(); if (APPS.some((a) => channels[a.id] && channels[a.id].own !== !!channels[a.id].shown)) { for (const a of APPS) if (channels[a.id]) channels[a.id].shown = channels[a.id].own; syncMix(); } }
     // beat light: a soft flash on the play button each beat, brighter on the bar
     if (ready && session.clock.running) { const b = session.beatNow(), f = 1 - (b % 1); $('#beat').style.opacity = String(f * f * (Math.floor(b) % 4 === 0 ? 1 : 0.45)); } else $('#beat').style.opacity = '0';
     requestAnimationFrame(frame);

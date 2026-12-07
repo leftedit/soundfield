@@ -1,5 +1,6 @@
 import { registerOffline } from '../../packages/core-audio/engine.js';
-import { NOTE_NAMES } from '../../packages/core-audio/scales.js';
+import { NOTE_NAMES, SCALES as ALL_SCALES, scaleSemis } from '../../packages/core-audio/scales.js';
+import { session } from '../../packages/core-audio/session.js';
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
@@ -8,10 +9,9 @@ import { SOUNDS, params } from './sounds.js';
 
 {
   const TAU = Math.PI * 2, ROWS = 10, MAXS = 16;
-  const SCALES = {
-    'Minor pentatonic': [0, 3, 5, 7, 10], 'Blues': [0, 3, 5, 6, 7, 10], 'Minor': [0, 2, 3, 5, 7, 8, 10], 'Dorian': [0, 2, 3, 5, 7, 9, 10],
-    'Phrygian': [0, 1, 3, 5, 7, 8, 10], 'Major pentatonic': [0, 2, 4, 7, 9], 'Major': [0, 2, 4, 5, 7, 9, 11], 'Mixolydian': [0, 2, 4, 5, 7, 9, 10],
-  };
+  // Every scale in the project (shared with the other instruments, so a Session can set one key for all).
+  const SCALES = Object.fromEntries(Object.keys(ALL_SCALES).map((n) => [n, scaleSemis(n)]));
+  const OLD = { 'Minor pentatonic': 'Pentatonic minor', 'Major pentatonic': 'Pentatonic major' }; // names before v1.1
   const blank = () => ({ len: 16, steps: Array.from({ length: MAXS }, () => ({ r: -1, a: 0, s: 0 })) });
   const fromList = (list) => { const p = blank(); for (const [i, r, a = 0, s = 0] of list) p.steps[i] = { r, a, s }; return p; };
   const DEFAULT_PATS = [
@@ -20,11 +20,12 @@ import { SOUNDS, params } from './sounds.js';
     blank(), blank(),
   ];
   const S = store('undertow.v1', {
-    sound: 'moog', key: 9, scale: 'Minor pentatonic', oct: 1, tempo: 94, swing: 0.1, glide: 0, space: 0.25, volume: 0.8,
+    sound: 'moog', key: 9, scale: 'Pentatonic minor', oct: 1, tempo: 94, swing: 0.1, glide: 0, space: 0.25, volume: 0.8,
     slot: 0, chain: false, knobs: {}, pats: DEFAULT_PATS,
   });
   if (!SOUNDS[S.sound]) S.sound = 'moog';
-  if (!SCALES[S.scale]) S.scale = 'Minor pentatonic';
+  if (OLD[S.scale]) S.scale = OLD[S.scale];
+  if (!SCALES[S.scale]) S.scale = 'Pentatonic minor';
   let chain = null, node = null, ready = false, playing = false, playingSlot = S.slot, pendingSlot = null;
   const send = (m) => node?.port.postMessage(m);
   const pat = () => S.pats[S.slot];
@@ -42,7 +43,8 @@ import { SOUNDS, params } from './sounds.js';
     else if (pendingSlot === S.slot) send(patMsg(S.slot, true));
   }
   const pushParams = () => send({ type: 'p', ...params(S.sound, knobs(), { glide: S.glide, level: S.volume }) });
-  const pushTempo = () => send({ type: 'tempo', bpm: S.tempo, swing: S.swing });
+  let joined = false; // in a Session, once following its clock
+  const pushTempo = () => { send({ type: 'tempo', bpm: S.tempo, swing: S.swing }); if (joined) session.setTempo(S.tempo); };
 
   // ---------- deck ----------
   $('#sounds').innerHTML = Object.entries(SOUNDS).map(([id, s]) => `<button type="button" data-id="${id}" title="${s.desc}">${s.name}</button>`).join('');
@@ -71,8 +73,11 @@ import { SOUNDS, params } from './sounds.js';
     if (playing) { send(patMsg(i, true)); pendingSlot = i === playingSlot ? null : i; } else { send(patMsg(i)); playingSlot = i; }
   });
   iconBtn($('#play'), 'play', 'Play');
+  function showPlaying() { iconBtn($('#play'), playing ? 'stop' : 'play', playing ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(playing)); }
   $('#play').addEventListener('click', () => {
-    if (!ready) return; playing = !playing;
+    if (!ready) return;
+    if (joined) { session.setRunning(!playing); return; } // in a Session, play and stop are shared
+    playing = !playing;
     if (playing) { send(patMsg(S.slot)); playingSlot = S.slot; pendingSlot = null; }
     send({ type: 'play', on: playing }); iconBtn($('#play'), playing ? 'stop' : 'play', playing ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(playing));
     if (playing && S.chain) queueChain();
@@ -116,7 +121,7 @@ import { SOUNDS, params } from './sounds.js';
   $('#scale').innerHTML = Object.keys(SCALES).map((nm) => `<option>${nm}</option>`).join('');
   $('#steps').innerHTML = Array.from({ length: 13 }, (_, i) => `<option value="${i + 4}">${i + 4}</option>`).join('');
   $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct; $('#steps').value = pat().len; $('#chain').checked = S.chain;
-  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.save(); pushPat(); });
+  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.save(); pushPat(); if (id !== 'oct' && joined) session.setKey(S.key, S.scale); });
   $('#steps').addEventListener('change', (e) => { pat().len = +e.target.value; pushPat(); });
   $('#chain').addEventListener('change', (e) => { S.chain = e.target.checked; S.save(); if (playing && S.chain) queueChain(); });
   $('#clear').addEventListener('click', () => { const p = pat(); for (let i = 0; i < MAXS; i++) p.steps[i] = { r: -1, a: 0, s: 0 }; pushPat(); });
@@ -128,7 +133,7 @@ import { SOUNDS, params } from './sounds.js';
     { id: 'space', label: 'Space', min: 0, max: 1, def: 0.25 },
     { id: 'volume', label: 'Volume', min: 0, max: 1, def: 0.8 },
   ];
-  sliders($('#sliders'), SL, S, (id) => { if (id === 'tempo' || id === 'swing') { S.tempo = Math.round(S.tempo); pushTempo(); } else if (id === 'space') chain?.setSpace(S.space); else pushParams(); });
+  const setSlider = sliders($('#sliders'), SL, S, (id) => { if (id === 'tempo' || id === 'swing') { S.tempo = Math.round(S.tempo); pushTempo(); } else if (id === 'space') chain?.setSpace(S.space); else pushParams(); });
   $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings'); linkPanel($('#tune'), $('#sheet'));
@@ -159,6 +164,16 @@ import { SOUNDS, params } from './sounds.js';
       pushParams(); pushTempo(); send(patMsg(S.slot)); playingSlot = S.slot;
       chain.setSpace(S.space);
       $('#intro').remove(); $('#mute').disabled = false; ready = true; layout();
+      if (session) { // join the session: its clock (tempo, bars, play/stop) and its key
+        session.on('clock', (c) => {
+          S.tempo = c.bpm; setSlider('tempo', c.bpm);
+          if (c.running && !playing) { send(patMsg(S.slot)); playingSlot = S.slot; pendingSlot = null; }
+          send({ type: 'tempo', bpm: S.tempo, swing: S.swing }); send({ type: 'clock', clock: { ...c } });
+          if (c.running !== playing) { playing = c.running; showPlaying(); if (playing && S.chain) queueChain(); }
+        });
+        session.on('key', (k) => { if (k.key === S.key && k.scale === S.scale) return; S.key = k.key; if (SCALES[k.scale]) S.scale = k.scale; $('#key').value = S.key; $('#scale').value = S.scale; S.save(); pushPat(); });
+        joined = true;
+      }
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }
   $('#begin').addEventListener('click', begin);

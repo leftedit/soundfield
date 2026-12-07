@@ -8,9 +8,20 @@ export const SCALES = {
   'Dorian':           { semis: [0, 2, 3, 5, 7, 9, 10] },
   'Lydian':           { semis: [0, 2, 4, 6, 7, 9, 11] },
   'Hirajoshi':        { semis: [0, 2, 3, 7, 8] },
+  'Minor':            { semis: [0, 2, 3, 5, 7, 8, 10] },
+  'Major':            { semis: [0, 2, 4, 5, 7, 9, 11] },
+  'Blues':            { semis: [0, 3, 5, 6, 7, 10] },
+  'Phrygian':         { semis: [0, 1, 3, 5, 7, 8, 10] },
+  'Mixolydian':       { semis: [0, 2, 4, 5, 7, 9, 10] },
   // Pure overtone ratios: no equal temperament, beatless drones.
   'Harmonic series':  { ratios: [1, 9 / 8, 5 / 4, 3 / 2, 7 / 4, 2, 9 / 4, 5 / 2, 3, 7 / 2] },
 };
+
+/** A scale as semitones in one octave (ratio scales rounded to the nearest semitone). */
+export function scaleSemis(name) {
+  const sc = SCALES[name]; if (!sc) return null; if (sc.semis) return sc.semis;
+  return [...new Set(sc.ratios.filter((r) => r < 2).map((r) => Math.round(12 * Math.log2(r))))];
+}
 
 export function midiToHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
