@@ -14,7 +14,7 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
   const DIVS = [8, 4, 2, 1, 0.5, 0.25, 0.125, 0.0625]; // catch length in 16ths: half a bar … 1/256 (a buzz)
   const DIV_LABEL = ['½ bar', '1 beat', '1/8', '1/16', '1/32', '1/64', '1/128', '1/256'];
   const S = store('reels.v2', {
-    tempo: 90, fb: 0.5, div: 3, sel: 0,
+    tempo: 90, fb: 0.5, space: 0.35, div: 3, sel: 0,
     rings: [
       { id: null, on: true, speed: 1, rev: false, chaos: 0.15, wear: 0, drift: 0, tone: 0, level: 0.8, send: 0.2 },
       { id: null, on: true, speed: 0.5, rev: true, chaos: 0.05, wear: 0.35, drift: 0, tone: -0.45, level: 0.45, send: 0.55 },
@@ -38,7 +38,8 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
   $('#knobs').innerHTML = KNOBS.map((k) => knob(k, 0)).join('');
   const GLOB = [
     { id: 'tempo', label: 'Tempo', min: 60, max: 180, fmt: (v) => Math.round(v) + ' bpm' },
-    { id: 'fb', label: 'Spiral feedback', min: 0, max: 1, fmt: (v) => Math.round(v * 100) + (v > 0.85 ? ' howl' : '') },
+    { id: 'fb', label: 'Spiral', min: 0, max: 1, fmt: (v) => Math.round(v * 100) + (v > 0.85 ? ' howl' : '') },
+    { id: 'space', label: 'Space', min: 0, max: 1, fmt: (v) => Math.round(v * 100) },
   ];
   $('#glob').innerHTML = GLOB.map((k) => knob(k, S[k.id])).join('');
   $('#chips').innerHTML = S.rings.map((_, i) => `<button type="button" data-i="${i}" style="--c:rgb(${COLS[i]})"><span class="dot"></span><span class="nm"></span></button>`).join('');
@@ -64,7 +65,7 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
   });
   for (const k of GLOB) $('#k-' + k.id).addEventListener('input', (e) => {
     S[k.id] = k.min + (k.max - k.min) * e.target.value / 1000; $('#o-' + k.id).textContent = k.fmt(S[k.id]);
-    if (k.id === 'tempo') send({ type: 'tempo', bpm: S.tempo }); else send({ type: 'spiral', fb: S.fb });
+    if (k.id === 'tempo') send({ type: 'tempo', bpm: S.tempo }); else if (k.id === 'space') chain?.setSpace(S.space); else send({ type: 'spiral', fb: S.fb });
     S.save();
   });
   $('#chips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.sel = +b.dataset.i; S.save(); syncDeck(); });
@@ -157,7 +158,7 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
       for (const r of S.rings) if (!LOOPS.find((l) => l.id === r.id)) r.id = null;
       send({ type: 'tempo', bpm: S.tempo }); send({ type: 'spiral', fb: S.fb, div: S.div });
       S.rings.forEach((_, i) => ringMsg(i));
-      chain.setSpace(0.35);
+      chain.setSpace(S.space);
       $('#mute').disabled = false; ready = true;
       fillLoops(); syncDeck(); listLoops(); emptyState();
     } catch (err) { console.error(err); const el = $('#err') || $('#loading'); el.textContent = 'Audio could not start: ' + (err?.message || err); }
