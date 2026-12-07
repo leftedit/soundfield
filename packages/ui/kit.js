@@ -39,11 +39,13 @@ export async function audioChain(fxPad) {
   const master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
   const fx = await fxPad.attach(ctx, addWorklet);
   const input = new GainNode(ctx), reverbIn = new GainNode(ctx);
-  const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
   const dry = new GainNode(ctx), wet = new GainNode(ctx), sum = new GainNode(ctx);
-  input.connect(dry); input.connect(conv); reverbIn.connect(conv); conv.connect(wet);
-  dry.connect(sum); wet.connect(sum); sum.connect(fx); fx.connect(master.input);
-  const setSpace = (s) => { const t = ctx.currentTime; wet.gain.setTargetAtTime(s * 0.9, t, 0.05); dry.gain.setTargetAtTime(1 - s * 0.45, t, 0.05); };
+  // In a Session the reverb is shared: Space sets this instrument's send to it (see apps/session).
+  const shared = !!master.reverbIn, conv = shared ? null : new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
+  input.connect(dry);
+  if (conv) { input.connect(conv); reverbIn.connect(conv); conv.connect(wet); wet.connect(sum); } else reverbIn.connect(master.reverbIn);
+  dry.connect(sum); sum.connect(fx); fx.connect(master.input);
+  const setSpace = (s) => { const t = ctx.currentTime; if (conv) wet.gain.setTargetAtTime(s * 0.9, t, 0.05); else master.space(s * 0.9); dry.gain.setTargetAtTime(1 - s * 0.45, t, 0.05); };
   autoSuspend(ctx); keepAwake();
   window.__soundfield = { ctx, out: fx }; // for the loudness tests
   return { ctx, input, reverbIn, master, setSpace, addWorklet: (url) => addWorklet(ctx, url) };

@@ -1,4 +1,4 @@
-import { createContext, createMaster, keepAwake, autoSuspend, registerOffline, loadOnce } from '../../packages/core-audio/engine.js';
+import { createContext, createMaster, keepAwake, autoSuspend, registerOffline, loadOnce, makeReverbIR } from '../../packages/core-audio/engine.js';
 import { NOTE_NAMES, SCALES } from '../../packages/core-audio/scales.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store } from '../../packages/ui/kit.js';
@@ -22,7 +22,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
   const isOpen = (id) => S.open.includes(id);
   if (!SCALES[S.scale]) S.scale = 'Pentatonic major';
   for (const a of APPS) S.mix[a.id] = { db: 0, muted: false, solo: false, pan: 0, ...(S.mix[a.id] || {}) };
-  let ctx = null, master = null, masterFader = null, ready = false;
+  let ctx = null, master = null, masterFader = null, rvBus = null, ready = false;
   const frames = {}; // id → iframe, for the instruments that are open
 
   // ---------- the session object the instruments talk to ----------
@@ -66,11 +66,17 @@ import { epochNow } from '../../packages/core-audio/session.js';
       if (channels[id]) return channels[id].api;
       const input = new GainNode(ctx), fader = new GainNode(ctx), pan = new StereoPannerNode(ctx), muteG = new GainNode(ctx), an = new AnalyserNode(ctx, { fftSize: 512 });
       input.connect(fader).connect(pan).connect(muteG).connect(masterFader); muteG.connect(an);
+      // One reverb for the whole session (a reverb each was most of the work, and crackled with four or more):
+      // each instrument's Space sets a send after its fader and mute; its own direct reverb feed goes the same way.
+      const send = new GainNode(ctx, { gain: 0 }), rIn = new GainNode(ctx), rF = new GainNode(ctx), rM = new GainNode(ctx);
+      muteG.connect(send).connect(rvBus); rIn.connect(rF).connect(rM).connect(rvBus);
       const buf = new Float32Array(512);
       const peak = () => { an.getFloatTimeDomainData(buf); let p = 0; for (const x of buf) { const a = x < 0 ? -x : x; if (a > p) p = a; } return p; };
-      const ch = { fader, pan, muteG, an, peak, own: false, api: null };
+      const ch = { fader, pan, muteG, rF, rM, an, peak, own: false, api: null };
       ch.api = {
         input, ceiling: master.ceiling,
+        reverbIn: rIn, // straight into the shared reverb
+        space(v) { send.gain.setTargetAtTime(v, ctx.currentTime, 0.05); }, // how much of this instrument goes to it
         get muted() { return ch.own; },
         get meter() { return { peak: peak(), gr: master.meter.gr }; },
         mute(on) { ch.own = on; apply(id); }, // the instrument's own mute button
@@ -83,7 +89,8 @@ import { epochNow } from '../../packages/core-audio/session.js';
   function apply(id) {
     const ch = channels[id]; if (!ch) return; const m = S.mix[id], t = ctx.currentTime;
     const anySolo = APPS.some((a) => S.mix[a.id].solo && isOpen(a.id)), off = m.muted || ch.own || ch.closing || (anySolo && !m.solo);
-    ch.fader.gain.setTargetAtTime(dbGain(m.db), t, 0.03);
+    ch.fader.gain.setTargetAtTime(dbGain(m.db), t, 0.03); ch.rF.gain.setTargetAtTime(dbGain(m.db), t, 0.03);
+    ch.rM.gain.setTargetAtTime(off ? 0 : 1, t, off ? 0.004 : 0.06);
     ch.pan.pan.setTargetAtTime(m.pan, t, 0.03);
     ch.muteG.gain.setTargetAtTime(off ? 0 : 1, t, off ? 0.004 : 0.06);
   }
@@ -161,14 +168,20 @@ import { epochNow } from '../../packages/core-audio/session.js';
     const tr = $('#track'); tr.style.transition = animate ? 'transform .32s cubic-bezier(.2,.7,.2,1)' : 'none'; tr.style.transform = `translateX(${-S.focus * 100}vw)`;
     $('#tabs').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-current', String(k === S.focus)));
     $('#track').querySelectorAll('.pane').forEach((f, k) => { f.inert = k !== S.focus; f.setAttribute('aria-hidden', String(k !== S.focus)); });
+    showFrames();
   }
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !swiped) focus(+b.dataset.i); });
+  // Only the instrument on screen (and, mid-swipe, its neighbours) paints; the rest play on unseen.
+  let swipeView = false;
+  function showFrames() {
+    APPS.forEach((a, k) => { const f = frames[a.id]; if (!f) return; const on = k === S.focus || (swipeView && Math.abs(k - S.focus) === 1); try { f.contentWindow?.__sessionShow?.(on); } catch {} });
+  }
   // Swipe along the top bar to move between instruments (the instruments keep the rest of the screen).
   let sx = null, swiped = false;
   const bar = $('#tabs');
   bar.addEventListener('pointerdown', (e) => { sx = e.clientX; swiped = false; $('#track').style.transition = 'none'; });
-  bar.addEventListener('pointermove', (e) => { if (sx == null) return; const dx = e.clientX - sx; if (Math.abs(dx) > 8) swiped = true; if (swiped) $('#track').style.transform = `translateX(calc(${-S.focus * 100}vw + ${dx}px))`; });
-  const end = (e) => { if (sx == null) return; const dx = e.clientX - sx; sx = null; if (swiped) focus(S.focus + (dx < -50 ? 1 : dx > 50 ? -1 : 0)); setTimeout(() => { swiped = false; }, 0); };
+  bar.addEventListener('pointermove', (e) => { if (sx == null) return; const dx = e.clientX - sx; if (Math.abs(dx) > 8 && !swiped) { swiped = true; swipeView = true; showFrames(); } if (swiped) $('#track').style.transform = `translateX(calc(${-S.focus * 100}vw + ${dx}px))`; });
+  const end = (e) => { if (sx == null) return; const dx = e.clientX - sx; sx = null; swipeView = false; if (swiped) focus(S.focus + (dx < -50 ? 1 : dx > 50 ? -1 : 0)); setTimeout(() => { swiped = false; }, 0); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
 
   // ---------- mixer: console strips like Pulse's (pan, mute, solo, fader), and a master fader ----------
@@ -253,10 +266,14 @@ import { epochNow } from '../../packages/core-audio/session.js';
   // ---------- start ----------
   async function begin() {
     try {
-      ctx = await createContext(); session.ctx = ctx;
+      // A slightly bigger audio buffer than a single instrument uses: a few more milliseconds of touch delay,
+      // in exchange for room to run many instruments at once without crackling.
+      ctx = await createContext({ latencyHint: 'balanced' }); session.ctx = ctx;
       await ctx.audioWorklet.addModule(new URL('../../packages/core-audio/session-close.worklet.js', import.meta.url).href); // before any instrument's
       master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
-      masterFader = new GainNode(ctx); masterFader.connect(master.input); applyAll();
+      masterFader = new GainNode(ctx); masterFader.connect(master.input);
+      rvBus = new GainNode(ctx); rvBus.connect(new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) })).connect(masterFader);
+      applyAll();
       window.__session = session;
       autoSuspend(ctx); keepAwake();
       $('#intro').remove(); ready = true;
@@ -278,6 +295,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
     const a = APPS.find((x) => x.id === id);
     $('#pane-' + id).innerHTML = `<iframe data-app="${a.id}" title="${a.name}" src="${a.src}" allow="autoplay; screen-wake-lock; accelerometer; gyroscope"></iframe>`;
     frames[id] = $('#pane-' + id).firstElementChild;
+    frames[id].addEventListener('load', showFrames);
     if (!isOpen(id)) { S.open.push(id); S.save(); }
     syncOpen();
   }

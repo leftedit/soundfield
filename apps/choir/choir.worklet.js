@@ -15,6 +15,7 @@ const WAV = new Float32Array(SINN + 1);
 { let mx = 0; for (let i = 0; i <= SINN; i++) { let s = 0; for (let k = 1; k <= 12; k++) s += Math.sin(TAU * k * i / SINN) * Math.pow(k, -1.25) * (k >= 2 && k <= 4 ? 1.4 : 1); WAV[i] = s; mx = Math.max(mx, Math.abs(s)); } for (let i = 0; i <= SINN; i++) WAV[i] /= mx; }
 const wav = (ph) => { const x = ph * SINN, i = x | 0; return WAV[i] + (WAV[i + 1] - WAV[i]) * (x - i); };
 const eq = (f) => Math.max(0.35, Math.min(1.15, Math.pow(f / 250, -0.32)));
+const QS = [6, 9, 11], GS = [1, 0.55, 0.3];
 const VOWELS = [[300, 870, 2240], [450, 800, 2830], [730, 1090, 2440], [530, 1840, 2480], [270, 2290, 3010]]; // oo oh ah eh ee
 const G = 4, PER = 24;
 
@@ -56,7 +57,8 @@ class Choir extends AudioWorkletProcessor {
     this.tt += dtb;
     const c = Math.max(0, Math.min(1, this.coup + this.tide * 0.32 * Math.sin(TAU * this.tt / 42)));
     this.ceff = c;
-    const Kin = new Float32Array(G), Kh = new Float32Array(G), sp = Math.pow(2, this.spread / 1200) - 1;
+    // (scratch arrays are kept, not made each block: garbage here pauses the whole audio thread)
+    const Kin = this.Kin || (this.Kin = new Float32Array(G)), Kh = this.Kh || (this.Kh = new Float32Array(G)), sp = Math.pow(2, this.spread / 1200) - 1;
     for (let g = 0; g < G; g++) {
       this.cen[g] += (this.cenT[g] - this.cen[g]) * gl; this.on[g] += (this.onT[g] - this.on[g]) * (1 - Math.exp(-dtb / 1.5));
       const sHz = this.cen[g] * sp + 0.05;
@@ -73,7 +75,7 @@ class Choir extends AudioWorkletProcessor {
       this.amp[i] += (this.ampT[i] - this.amp[i]) * (dtb / 2);
     }
     const gn = this.gn, on = this.on, rho = this.rho, th = this.th, cc = this.c, ss = this.s;
-    const Cg = new Float64Array(G), Sg = new Float64Array(G);
+    const Cg = this.Cg || (this.Cg = new Float64Array(G)), Sg = this.Sg || (this.Sg = new Float64Array(G));
     for (let j = 0; j < n; j++) {
       Cg.fill(0); Sg.fill(0);
       let ol = 0, or = 0;
@@ -105,8 +107,8 @@ class Choir extends AudioWorkletProcessor {
     // Vowel: three formants on the mix, drifting a little around the chosen vowel.
     this.vph += dtb / 31;
     const pos = Math.max(0, Math.min(3.999, this.vowel * 4 + 0.25 * Math.sin(TAU * this.vph))), vi = pos | 0, vt = pos - vi;
-    const QS = [6, 9, 11], GS = [1, 0.55, 0.3], fm = this.fm, co = [];
-    for (let k = 0; k < 3; k++) { const fr = VOWELS[vi][k] + (VOWELS[vi + 1][k] - VOWELS[vi][k]) * vt, gg = Math.tan(Math.PI * fr / sr), kk = 1 / QS[k], a1 = 1 / (1 + gg * (gg + kk)); co.push([a1, gg * a1, gg * gg * a1, kk * GS[k] * 2.4]); }
+    const fm = this.fm, co = this.co || (this.co = [new Float64Array(4), new Float64Array(4), new Float64Array(4)]);
+    for (let k = 0; k < 3; k++) { const fr = VOWELS[vi][k] + (VOWELS[vi + 1][k] - VOWELS[vi][k]) * vt, gg = Math.tan(Math.PI * fr / sr), kk = 1 / QS[k], a1 = 1 / (1 + gg * (gg + kk)), q = co[k]; q[0] = a1; q[1] = gg * a1; q[2] = gg * gg * a1; q[3] = kk * GS[k] * 2.4; }
     for (let j = 0; j < n; j++) for (let ch = 0; ch < 2; ch++) {
       const X = ch ? R : L; if (ch && R === L) break; const x = X[j]; let y = 0;
       for (let k = 0; k < 3; k++) { const o = ch * 6 + k * 2, q = co[k]; const v3 = x - fm[o + 1], v1 = q[0] * fm[o] + q[1] * v3, v2 = fm[o + 1] + q[1] * fm[o] + q[2] * v3; fm[o] = 2 * v1 - fm[o]; fm[o + 1] = 2 * v2 - fm[o + 1]; y += v1 * q[3]; }

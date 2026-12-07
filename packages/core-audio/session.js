@@ -32,6 +32,13 @@ if (inFrame) {
   // removing an iframe doesn't stop audio nodes made on the host's audio engine.
   const made = [], Orig = window.AudioWorkletNode;
   window.AudioWorkletNode = class extends Orig { constructor(...a) { super(...a); made.push(this); } };
+  // Off screen, an instrument keeps playing but stops painting: its canvases' drawing calls do nothing
+  // until it's back (seven instruments drawing at once was a full CPU core of work nobody saw).
+  const ctxs = [], getContext = HTMLCanvasElement.prototype.getContext, noop = () => {};
+  const PAINT = ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'drawImage', 'putImageData'];
+  HTMLCanvasElement.prototype.getContext = function (...a) { const c = getContext.apply(this, a); if (c && a[0] === '2d' && !ctxs.includes(c)) { ctxs.push(c); if (window.__sessionHidden) for (const m of PAINT) c[m] = noop; } return c; };
+  window.__sessionHidden = false;
+  window.__sessionShow = (on) => { window.__sessionHidden = !on; for (const c of ctxs) for (const m of PAINT) { if (on) delete c[m]; else c[m] = noop; } };
   window.__sessionClose = () => { for (const n of made) { try { n.port.postMessage({ type: '__close' }); n.disconnect(); } catch {} } made.length = 0; };
   // The host already started audio from a tap, so skip the intro and begin straight away
   // (after the page's own module has hooked up its Begin button).

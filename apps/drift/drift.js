@@ -109,7 +109,7 @@ import { session } from '../../packages/core-audio/session.js';
     node.port.postMessage({ type: 'perc', on: !!S.percOn, amount: S.perc });
     const t = ctx.currentTime;
     lp.frequency.setTargetAtTime(250 * Math.pow(2, S.bright * 6.2), t, 0.05);
-    wet.gain.setTargetAtTime(S.space * 0.9, t, 0.05);
+    if (master?.reverbIn) master.space(S.space * 0.9); else wet.gain.setTargetAtTime(S.space * 0.9, t, 0.05);
     dry.gain.setTargetAtTime(1 - S.space * 0.45, t, 0.05);
   }
 
@@ -120,13 +120,14 @@ import { session } from '../../packages/core-audio/session.js';
       await addWorklet(ctx, new URL('./drift.worklet.js', import.meta.url).href);
       node = new AudioWorkletNode(ctx, 'drift', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2], processorOptions: { params: params(), sound: snd().sound } });
       lp = new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5 });
-      const conv = new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       dry = new GainNode(ctx); wet = new GainNode(ctx);
       // A light touch: only the loudest moments are eased, so quiet passages stay quiet (ambient needs room to breathe).
       master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
+      // In a Session the reverb is shared (Space sets the send to it); on its own, Drift has its own.
+      const conv = master.reverbIn ? master.reverbIn : new ConvolverNode(ctx, { buffer: makeReverbIR(ctx, 6, 2.2) });
       const fx = await fxPad.attach(ctx, addWorklet);
       const sum = new GainNode(ctx);
-      node.connect(lp, 0); lp.connect(dry); lp.connect(conv); conv.connect(wet);
+      node.connect(lp, 0); lp.connect(dry); if (!master.reverbIn) { lp.connect(conv); conv.connect(wet); }
       node.connect(conv, 1); // percussion echoes, drifting into the distance
       dry.connect(sum); wet.connect(sum); sum.connect(fx); fx.connect(master.input);
       node.port.onmessage = (e) => { const m = e.data; if (m.type === 'state') { shape = m.x; amps = Float32Array.from(m.amps); energy = m.energy; } else if (m.type === 'hits') { const t = performance.now(); for (const h of m.hits) ripples.push({ ...h, t }); if (ripples.length > 60) ripples.splice(0, ripples.length - 60); } };
