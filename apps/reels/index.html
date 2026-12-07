@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#141311">
+<title>Reels</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../packages/ui/shell.css">
+<style>
+/* VOICE: hands-on, a bit rough, tape-and-dust; a sampler you play like a turntable.
+   IDEA: each loop is a reel drawn as a ring; touch catches it, the tape wears where you play it.
+   COLOUR: graphite, tape orange, with teal and lilac for the other reels. */
+:root{--bg:#141311;--bg2:#1d1b18;--ink:#f1ece4;--dim:#a39c90;--acc:#ff7a2f;--on-acc:#2b1100}
+#deck{position:fixed;left:0;right:0;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom) + 10px);background:linear-gradient(to top,var(--bg) 85%,transparent);z-index:3}
+.chips{display:flex;gap:6px;margin-bottom:8px}
+.chips button{flex:1;min-width:0;display:flex;align-items:center;gap:7px;padding:0 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips button .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c);opacity:.35}
+.chips button.on .dot{opacity:1}
+.chips button[aria-current=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}
+.r1{display:flex;gap:6px;margin-bottom:6px;align-items:center}
+.r1 select{flex:1;min-width:0}
+.seg{display:flex;border:1px solid var(--line);border-radius:22px;overflow:hidden;flex:none}
+.seg button{border:0;border-radius:0;min-height:42px;padding:0 9px;font-size:14px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--on-acc)}
+.r1 > button{padding:0 12px}
+.knobs{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px}
+.knobs label,.glob label{display:flex;flex-direction:column;font-size:12px;color:var(--dim);gap:0}
+.knobs label span,.glob label span{display:flex;justify-content:space-between}
+.glob label{font-size:12px;color:var(--dim);flex-direction:column}
+.knobs input[type=range]{height:28px}
+.glob{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin-top:4px;padding-top:6px;border-top:1px solid var(--line)}
+#fx{bottom:calc(env(safe-area-inset-bottom) + 300px)}
+#loading{position:fixed;inset:0;display:none;place-items:center;color:var(--dim);z-index:9;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Reels: touch a ring to catch it; hold to stutter, slide inward for faster stutters, sweep around to scratch"></canvas>
+<div class="bar">
+  <div class="name">Reels <small>loop mangler v1.0</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
+</div>
+<section id="fx"></section>
+<div id="deck">
+  <div class="chips" id="chips"></div>
+  <div class="r1">
+    <button id="power" type="button" aria-pressed="true" title="Turn this reel on or off">On</button>
+    <select id="loop" aria-label="Loop"></select>
+    <div class="seg" id="speed" aria-label="Speed"></div>
+    <button id="rev" type="button" aria-pressed="false" title="Play backwards">Rev</button>
+  </div>
+  <div class="knobs" id="knobs"></div>
+  <div class="glob" id="glob"></div>
+</div>
+<section id="sheet" class="sheet" aria-label="Settings">
+  <h2>Settings <button id="close" type="button">Done</button></h2>
+  <div class="row"><label for="div">Spiral time</label><select id="div"><option value="1">1/16</option><option value="2">1/8</option><option value="3">Dotted 1/8</option><option value="4">1/4</option><option value="6">Dotted 1/4</option><option value="8">1/2</option></select><output></output></div>
+  <p class="hint"><button id="align" type="button">Line the reels up</button> &nbsp; <button id="restore" type="button">Restore worn tape</button></p>
+  <p class="hint"><label>Load your own loop <input id="file" type="file" accept="audio/*"></label> It goes on the selected reel; the tempo is guessed from its length.</p>
+  <p class="hint">Three reels play loops on one tempo. Touch a ring to catch it: hold still and it stutters the moment you caught; slide toward the centre for faster stutters (down to a buzz), outward for longer ones; sweep around the ring to scratch through it. Let go and it drops back in time.</p>
+  <p class="hint">Chaos lets the reel misbehave on its own: at each 16th it may stutter, jump to another slice, reverse, leap an octave, drop out or tape-stop. Wear writes what it plays back onto the tape through a tired tape machine, so the loop slowly disintegrates; it wears fastest where you stutter. Drift runs the reel slightly fast or slow so it phases against the others. Tone is low-pass to the left, high-pass to the right.</p>
+  <p class="hint">Spiral is a feedback delay in time with the tempo; each reel sends into it. Past about 85% it starts to feed on itself and howl, but it cannot run away. Tempo repitches every loop, like a sampler.</p>
+  <p class="hint"><a href="../../index.html">All tools</a></p>
+</section>
+<div id="loading" role="status">Loading loops…</div>
+<div id="intro"><div class="card">
+  <h1>Reels</h1>
+  <p>Drum loops on three rings. Catch them, stutter them, wear them out, feed them back.</p>
+  <ul><li>Touch a ring and hold: it stutters. Slide inward: faster.</li><li>Sweep around a ring to scratch.</li><li>Chaos, Wear and Spiral do the rest on their own.</li></ul>
+  <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
+</div></div>
+<script type="module" src="./reels.js"></script>
+</body>
+</html>

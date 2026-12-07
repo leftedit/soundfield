@@ -9,6 +9,7 @@ apps/drift            Ambient instrument: scanned synthesis (mass-spring loop re
 apps/coral            Chemical score: Gray-Scott reaction-diffusion read by a scan line as a tone bank
 apps/choir            Kuramoto choir: 96 coupled voices that phase-lock into just intonation
 apps/lattice          Harmonic geometry: a just-intonation Tonnetz; triangles are chords
+apps/reels            Loop mangler: varispeed tape rings, stutter, scratch, wear, feedback spiral
 packages/ui           Shared page shell and helpers for the newer instruments
 apps/lab              Latency lab: device info, touch capabilities, tap-to-sound + loopback latency, DSP headroom
 ```

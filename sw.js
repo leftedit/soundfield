@@ -1,5 +1,5 @@
 // Offline support: pre-caches the app shell; serves network-first so updates show immediately.
-const CACHE = 'soundfield-v0.27';
+const CACHE = 'soundfield-v0.28';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon.svg',
   './packages/core-audio/engine.js', './packages/core-audio/scales.js', './packages/gesture/gesture.js',
@@ -9,6 +9,8 @@ const FILES = [
   './apps/coral/index.html', './apps/coral/coral.js', './apps/coral/coral.worklet.js', './apps/coral/rd.js',
   './apps/choir/index.html', './apps/choir/choir.js', './apps/choir/choir.worklet.js',
   './apps/lattice/index.html', './apps/lattice/lattice.js', './apps/lattice/lattice.worklet.js',
+  './apps/reels/index.html', './apps/reels/reels.js', './apps/reels/reels.worklet.js',
+  './apps/reels/loops/funky.ogg', './apps/reels/loops/cedar.ogg', './apps/reels/loops/baruch.ogg', './apps/reels/loops/macdonough.ogg',
   './apps/lab/index.html', './apps/lab/lab.js', './apps/lab/recorder.worklet.js',
 ];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
