@@ -4,6 +4,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../../packages/ui/kit.js';
+import { session, followTransport } from '../../packages/core-audio/session.js';
 
 {
   const TAU = Math.PI * 2;
@@ -17,7 +18,7 @@ import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../
   sliders($('#sliders'), SL, S, (id) => { apply(); if (id === 'zoom') layout(); });
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('#key').value = S.key; $('#oct').value = S.oct; $('#sound').value = S.sound; $('#cents').checked = S.cents;
-  for (const id of ['key', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = +e.target.value; S.save(); releaseAll(); });
+  for (const id of ['key', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = +e.target.value; S.save(); releaseAll(); if (id === 'key') session?.setKey(S.key); });
   $('#sound').addEventListener('change', (e) => { S.sound = e.target.value; S.save(); apply(); });
   $('#cents').addEventListener('change', (e) => { S.cents = e.target.checked; S.save(); });
   const tog = (id) => { const b = $('#' + id); const sync = () => b.setAttribute('aria-pressed', String(!!S[id])); b.addEventListener('click', () => { S[id] = !S[id]; S.save(); sync(); if (id === 'latch' && !S.latch) releaseLatched(); }); sync(); };
@@ -97,6 +98,10 @@ import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../
       await chain.addWorklet(new URL('./lattice.worklet.js', import.meta.url).href);
       node = new AudioWorkletNode(chain.ctx, 'lattice', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
       node.connect(chain.input); apply();
+      if (session) {
+        session.on('key', (k) => { if (k.key === S.key) return; S.key = k.key; S.save(); $('#key').value = S.key; releaseAll(); });
+        followTransport((on) => { if (!on) releaseLatched(); }); // pause and stop let latched chords go
+      }
       $('#mute').disabled = false; $('#intro').remove();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }

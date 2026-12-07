@@ -12,16 +12,26 @@ import { epochNow } from '../../packages/core-audio/session.js';
     { id: 'drift', name: 'Drift', src: '../drift/index.html', col: '255,138,107' },
     { id: 'pulse', name: 'Pulse', src: '../pulse/index.html', col: '232,67,46' },
     { id: 'undertow', name: 'Undertow', src: '../undertow/index.html', col: '232,116,63' },
+    { id: 'reels', name: 'Reels', src: '../reels/index.html', col: '255,122,47', about: 'Loops from your phone on spinning tape rings, at the session tempo.' },
+    { id: 'coral', name: 'Coral', src: '../coral/index.html', col: '255,111,145', about: 'A slow chemical drone in the session key; its scan line crosses in whole bars.' },
+    { id: 'choir', name: 'Choir', src: '../choir/index.html', col: '232,196,106', about: 'A choir of voices that drift into tune on the chords of the session key.' },
+    { id: 'lattice', name: 'Lattice', src: '../lattice/index.html', col: '242,193,78', about: 'Pure-tuned chords to play by hand, rooted on the session key.' },
   ];
-  const S = store('session.v1', { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0 });
+  const S = store('session.v1', { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] });
+  S.open = (S.open || []).filter((id) => APPS.some((a) => a.id === id));
+  const isOpen = (id) => S.open.includes(id);
   if (!SCALES[S.scale]) S.scale = 'Pentatonic major';
   for (const a of APPS) S.mix[a.id] = { db: 0, muted: false, solo: false, pan: 0, ...(S.mix[a.id] || {}) };
   let ctx = null, master = null, masterFader = null, ready = false;
-  const frames = [];
+  const frames = {}; // id → iframe, for the instruments that are open
 
   // ---------- the session object the instruments talk to ----------
-  const listeners = { clock: new Set(), key: new Set(), transport: new Set() };
-  const emit = (type) => { for (const fn of [...listeners[type]]) { try { fn(session[type]); } catch { listeners[type].delete(fn); } } broadcast(); };
+  // Listeners, each with the instrument window it came from (so closing an instrument drops its listeners).
+  const listeners = { clock: new Map(), key: new Map(), transport: new Map() };
+  const emit = (type) => {
+    for (const [fn, win] of [...listeners[type]]) { if (win && win.closed) { listeners[type].delete(fn); continue; } try { fn(session[type]); } catch (e) { console.error(e); } }
+    broadcast();
+  };
   const modules = new Map(), channels = {};
   const session = {
     ctx: null, linked: true,
@@ -31,7 +41,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
     // Transport: playing, paused (holds its place) or stopped (back to bar 1); and the global mute.
     transport: { state: 'stopped', muted: false },
     beatNow() { const c = session.clock; return c.running ? c.beat + Math.max(0, ctx.currentTime - c.at) * c.bpm / 60 : c.beat; },
-    on(type, fn) { listeners[type].add(fn); try { fn(session[type]); } catch {} return () => listeners[type].delete(fn); },
+    on(type, fn, win = null) { listeners[type].set(fn, win); try { fn(session[type]); } catch (e) { console.error(e); } return () => listeners[type].delete(fn); },
     setTempo(bpm) {
       bpm = clamp(Math.round(bpm), 40, 180); if (bpm === session.clock.bpm) return;
       setClock({ bpm, beat: session.beatNow(), at: ctx.currentTime }); S.tempo = bpm; S.save(); syncTop(); emit('clock');
@@ -72,7 +82,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
   // Mute, solo (any solo silences the channels that aren't soloed), pan and level.
   function apply(id) {
     const ch = channels[id]; if (!ch) return; const m = S.mix[id], t = ctx.currentTime;
-    const anySolo = APPS.some((a) => S.mix[a.id].solo), off = m.muted || ch.own || (anySolo && !m.solo);
+    const anySolo = APPS.some((a) => S.mix[a.id].solo && isOpen(a.id)), off = m.muted || ch.own || ch.closing || (anySolo && !m.solo);
     ch.fader.gain.setTargetAtTime(dbGain(m.db), t, 0.03);
     ch.pan.pan.setTargetAtTime(m.pan, t, 0.03);
     ch.muteG.gain.setTargetAtTime(off ? 0 : 1, t, off ? 0.004 : 0.06);
@@ -104,7 +114,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
   const applyAll = () => { for (const a of APPS) apply(a.id); if (masterFader) masterFader.gain.setTargetAtTime(dbGain(S.masterDb), ctx.currentTime, 0.03); };
 
   // ---------- top bar: play, the instruments (tap or swipe), tempo and key, mixer ----------
-  $('#tabs').innerHTML = APPS.map((a, i) => `<button type="button" data-i="${i}" style="--c:rgb(${a.col})"><span class="dot"></span>${a.name}</button>`).join('');
+  $('#tabs').innerHTML = APPS.map((a, i) => `<button type="button" role="tab" data-i="${i}" aria-label="${a.name}" style="--c:rgb(${a.col})"><span class="dot"></span><span class="nm">${a.name}</span></button>`).join('');
   iconBtn($('#play'), 'play', 'Play'); iconBtn($('#stop'), 'stop', 'Stop'); iconBtn($('#gmute'), 'sound', 'Mute everything');
   iconBtn($('#mixBtn'), 'mix', 'Mixer'); linkPanel($('#mixBtn'), $('#mix')); iconBtn($('#setBtn'), 'settings', 'Key and settings'); linkPanel($('#setBtn'), $('#set'));
   function syncTop() {
@@ -150,7 +160,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
     S.focus = clamp(i, 0, APPS.length - 1); S.save();
     const tr = $('#track'); tr.style.transition = animate ? 'transform .32s cubic-bezier(.2,.7,.2,1)' : 'none'; tr.style.transform = `translateX(${-S.focus * 100}vw)`;
     $('#tabs').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-current', String(k === S.focus)));
-    frames.forEach((f, k) => { f.inert = k !== S.focus; f.setAttribute('aria-hidden', String(k !== S.focus)); });
+    $('#track').querySelectorAll('.pane').forEach((f, k) => { f.inert = k !== S.focus; f.setAttribute('aria-hidden', String(k !== S.focus)); });
   }
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !swiped) focus(+b.dataset.i); });
   // Swipe along the top bar to move between instruments (the instruments keep the rest of the screen).
@@ -202,9 +212,10 @@ import { epochNow } from '../../packages/core-audio/session.js';
       <output class="ro" id="lo-master"></output>
     </div>`;
   function syncMix() {
-    const anySolo = APPS.some((a) => S.mix[a.id].solo);
+    const anySolo = APPS.some((a) => S.mix[a.id].solo && isOpen(a.id));
     for (const a of APPS) {
       const m = S.mix[a.id], own = channels[a.id]?.own;
+      $('#ch-' + a.id).hidden = !isOpen(a.id);
       $('#m-' + a.id).setAttribute('aria-pressed', String(m.muted)); $('#s-' + a.id).setAttribute('aria-pressed', String(m.solo));
       $('#ch-' + a.id).classList.toggle('off', m.muted || !!own || (anySolo && !m.solo));
       $('#lo-' + a.id).textContent = fmtDb(m.db); placeFader(a.id, m.db);
@@ -243,24 +254,62 @@ import { epochNow } from '../../packages/core-audio/session.js';
   async function begin() {
     try {
       ctx = await createContext(); session.ctx = ctx;
+      await ctx.audioWorklet.addModule(new URL('../../packages/core-audio/session-close.worklet.js', import.meta.url).href); // before any instrument's
       master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
       masterFader = new GainNode(ctx); masterFader.connect(master.input); applyAll();
       window.__session = session;
       autoSuspend(ctx); keepAwake();
-      $('#track').innerHTML = APPS.map((a) => `<iframe data-app="${a.id}" title="${a.name}" src="${a.src}" allow="autoplay; screen-wake-lock; accelerometer; gyroscope"></iframe>`).join('');
-      frames.push(...$('#track').querySelectorAll('iframe'));
-      $('#intro').remove(); ready = true; focus(S.focus, false);
+      $('#intro').remove(); ready = true;
+      for (const a of APPS) if (isOpen(a.id)) openApp(a.id); else showClosed(a.id);
+      focus(S.focus, false);
       if (S.running) session.play(); else syncTop(); // the instruments pick up the clock as they join
       broadcast();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }
   $('#begin').addEventListener('click', begin);
 
+  // ---------- opening and closing instruments (each open one costs battery, so only what you use) ----------
+  $('#track').innerHTML = APPS.map((a) => `<div class="pane" id="pane-${a.id}" style="--c:rgb(${a.col})"></div>`).join('');
+  function showClosed(id) {
+    const a = APPS.find((x) => x.id === id);
+    $('#pane-' + id).innerHTML = `<div class="closed"><span class="big-dot"></span><h2>${a.name}</h2><p>${a.about || ''}</p><button type="button" data-open="${id}">Add ${a.name} to the session</button></div>`;
+  }
+  function openApp(id) {
+    const a = APPS.find((x) => x.id === id);
+    $('#pane-' + id).innerHTML = `<iframe data-app="${a.id}" title="${a.name}" src="${a.src}" allow="autoplay; screen-wake-lock; accelerometer; gyroscope"></iframe>`;
+    frames[id] = $('#pane-' + id).firstElementChild;
+    if (!isOpen(id)) { S.open.push(id); S.save(); }
+    syncOpen();
+  }
+  function closeApp(id) {
+    const f = frames[id], ch = channels[id];
+    S.open = S.open.filter((x) => x !== id); S.save();
+    if (ch) { ch.closing = true; apply(id); }
+    setTimeout(() => { // after a short fade
+      const win = f?.contentWindow;
+      try { win?.__sessionClose?.(); } catch {}
+      for (const type in listeners) for (const [fn, w] of [...listeners[type]]) if (w === win) listeners[type].delete(fn);
+      delete frames[id]; showClosed(id);
+      if (ch) { ch.closing = false; ch.own = false; apply(id); }
+      syncOpen();
+    }, 160);
+    syncOpen();
+  }
+  $('#track').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b && ready) openApp(b.dataset.open); });
+  $('#apps').innerHTML = APPS.map((a) => `<label class="app" style="--c:rgb(${a.col})"><span class="sw"></span><span>${a.name}</span><input type="checkbox" data-app="${a.id}" aria-label="${a.name} open in the session"></label>`).join('');
+  $('#apps').addEventListener('change', (e) => { const id = e.target.dataset.app; if (!id) return; if (!ready) { e.target.checked = isOpen(id); return; } e.target.checked ? openApp(id) : closeApp(id); });
+  function syncOpen() {
+    $('#apps').querySelectorAll('input').forEach((el) => { el.checked = isOpen(el.dataset.app); });
+    $('#tabs').querySelectorAll('button').forEach((b, k) => b.classList.toggle('shut', !isOpen(APPS[k].id)));
+    syncMix(); if (ctx) applyAll();
+  }
+  syncOpen();
+
   // the mixer's meters, and a pulse on each tab
   const tabDots = () => $('#tabs').querySelectorAll('.dot');
   function frame() {
     if (ready) APPS.forEach((a, i) => {
-      const ch = channels[a.id]; if (!ch) return; const lv = clamp((20 * Math.log10(Math.max(ch.peak(), 1e-5)) + 48) / 48, 0, 1);
+      const ch = channels[a.id]; if (!ch || !isOpen(a.id)) return; const lv = clamp((20 * Math.log10(Math.max(ch.peak(), 1e-5)) + 48) / 48, 0, 1);
       const d = tabDots()[i]; if (d) d.style.opacity = String(0.3 + 0.7 * lv);
     });
     if (ready && $('#mix').classList.contains('open')) { drawMeters(); if (APPS.some((a) => channels[a.id] && channels[a.id].own !== !!channels[a.id].shown)) { for (const a of APPS) if (channels[a.id]) channels[a.id].shown = channels[a.id].own; syncMix(); } }

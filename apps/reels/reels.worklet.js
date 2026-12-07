@@ -28,6 +28,8 @@ class Reels extends AudioWorkletProcessor {
     }));
     this.sp = { fb: 0.5, div: 3, L: new Float32Array(sampleRate * 4), R: new Float32Array(sampleRate * 4), w: 0, d: 0, lp: [0, 0], hp: [0, 0], ph: 0 };
     this.events = []; this.blocks = 0;
+    // In a Session: its clock ({bpm, beat, at, running}) sets the tempo and when the reels run.
+    this.ext = null; this.alignAt = false; this.gate = 1; this.gk = 1 - Math.exp(-1 / (0.012 * sampleRate)); this.rg = new Float32Array(128);
     this.port.onmessage = (e) => this.msg(e.data);
   }
   msg(m) {
@@ -41,7 +43,13 @@ class Reels extends AudioWorkletProcessor {
         break;
       }
       case 'restore': if (r && r.id) this.load(r, true); break;
-      case 'tempo': this.bpm = m.bpm; break;
+      case 'tempo': if (!this.ext) this.bpm = m.bpm; break;
+      case 'clock': {
+        const c = m.clock; if (!c) { this.ext = null; break; } // on its own again: runs freely
+        const was = !!(this.ext && this.ext.running); this.ext = c; this.bpm = c.bpm;
+        if (c.running && (!was || m.restart)) this.alignAt = true; // (re)starting: put every reel where the clock is
+        break;
+      }
       case 'spiral': if (m.fb != null) this.sp.fb = m.fb; if (m.div != null) this.sp.div = m.div; break;
       case 'align': for (const q of this.rings) { q.pos = ((this.clock * q.speed) % q.steps + q.steps) % q.steps; } break;
       case 'catch': if (r) r.touch = { mode: 'catch', s0: m.pos * r.len, div: m.div, t: 0 }; break;
@@ -82,10 +90,18 @@ class Reels extends AudioWorkletProcessor {
     const sp = this.sp, spIn = this.spIn || (this.spIn = [new Float32Array(128), new Float32Array(128)]);
     spIn[0].fill(0); spIn[1].fill(0);
     const dstep = this.bpm / 60 * 4 / sr; // master steps per sample
-    this.clock += dstep * n;
+    // The Session's transport: the reels stop where they are (the spiral's echoes ring on), and start in line with its clock.
+    const E = this.ext, run = !E || (E.running && currentTime >= E.at) ? 1 : 0, rg = this.rg;
+    if (E && run && this.alignAt) {
+      this.alignAt = false; this.clock = (E.beat + (currentTime - E.at) * E.bpm / 60) * 4;
+      for (const q of this.rings) { q.pos = ((this.clock * q.speed) % q.steps + q.steps) % q.steps; q.k = -1; q.touch = null; q.ev = null; }
+    }
+    for (let j = 0; j < n; j++) { this.gate += (run - this.gate) * this.gk; rg[j] = this.gate; }
+    const held = !run && this.gate < 1e-4;
+    if (!held) this.clock += dstep * n;
     const xfLen = sr * 0.003;
     for (const r of this.rings) {
-      if (!r.L) continue;
+      if (!r.L || held) continue;
       const live = r.on && r.level > 0.001;
       if (!live && r.amp < 1e-4) { r.pos = (r.pos + dstep * n * r.speed * (1 + r.drift)) % r.steps; r.k = Math.floor(r.pos); r.amp = 0; continue; }
       const inc = dstep * r.speed * (1 + r.drift), rate = inc * r.stepLen; // steps and samples per output sample
@@ -152,7 +168,7 @@ class Reels extends AudioWorkletProcessor {
             const y = hp ? x - kq * v1 - v2 : v2; if (c) xr = y; else xl = y;
           }
         }
-        const gl = r.g * r.amp;
+        const gl = r.g * r.amp * rg[j];
         const ol = xl * gl * pl * 1.41, or = xr * gl * pr * 1.41;
         L[j] += ol; R[j] += or;
         if (r.send > 0) { spIn[0][j] += ol * r.send; spIn[1][j] += or * r.send; }

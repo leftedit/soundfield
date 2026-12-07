@@ -13,13 +13,26 @@ export const inSession = inFrame;
 
 /** The session this page follows (see above), or null when the browser can't link windows. */
 const isHost = !!document.querySelector('meta[name=soundfield-role][content=host]');
-export const session = inFrame ? window.parent.__session : isHost ? null : linkToSession();
+export const session = inFrame ? frameView(window.parent.__session) : isHost ? null : linkToSession();
+
+// In the host's iframe, listeners are tagged with this window so the host can drop them when it closes
+// the instrument; everything else reads straight through to the host's object.
+function frameView(host) {
+  const v = Object.create(host);
+  v.on = (type, fn) => host.on(type, fn, window);
+  return v;
+}
 
 /** Which instrument this page is in the session ("drift", "pulse"…). */
 export const appId = inFrame ? (window.frameElement?.dataset.app || location.pathname) : null;
 
 if (inFrame) {
   document.documentElement.classList.add('in-session');
+  // Keep track of this page's sound engines, so the host can close the instrument completely:
+  // removing an iframe doesn't stop audio nodes made on the host's audio engine.
+  const made = [], Orig = window.AudioWorkletNode;
+  window.AudioWorkletNode = class extends Orig { constructor(...a) { super(...a); made.push(this); } };
+  window.__sessionClose = () => { for (const n of made) { try { n.port.postMessage({ type: '__close' }); n.disconnect(); } catch {} } made.length = 0; };
   // The host already started audio from a tap, so skip the intro and begin straight away
   // (after the page's own module has hooked up its Begin button).
   setTimeout(() => document.getElementById('begin')?.click(), 0);
@@ -68,10 +81,26 @@ function linkToSession() {
   };
   setInterval(() => { // the Session closed: let go
     if (L.linked && performance.now() - lastSeen > 3500) {
-      L.linked = false; epochClock = null; L.clock = { ...L.clock, running: false, linked: false }; L.transport = { state: 'stopped', muted: false };
+      // On its own again: sequencers stop (their own play button runs them); drones and held notes play on.
+      L.linked = false; epochClock = null; L.clock = { ...L.clock, running: false, linked: false }; L.transport = { state: 'playing', muted: false, free: true };
       emit('clock'); emit('transport');
     }
   }, 1000);
   bc.postMessage({ type: 'hello' });
   return L;
+}
+
+/**
+ * Call fn(true) when the Session plays and fn(false) when it pauses or stops, on changes only
+ * (and once on joining when it isn't playing). For drones and held notes. On its own, fn is never called
+ * except fn(true) when a window lets go of a Session that had it silent.
+ */
+export function followTransport(fn) {
+  if (!session) return;
+  let was = null;
+  session.on('transport', (t) => {
+    const on = t.state === 'playing';
+    if (was === null ? !on : on !== was) fn(on);
+    was = on;
+  });
 }

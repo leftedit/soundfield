@@ -3,6 +3,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packages/ui/kit.js';
+import { session } from '../../packages/core-audio/session.js';
 
 {
   const TAU = Math.PI * 2;
@@ -21,7 +22,7 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
       { id: null, on: false, speed: 2, rev: false, chaos: 0.6, wear: 0, drift: 0.006, tone: 0.45, level: 0.45, send: 0.3 },
     ],
   });
-  let chain = null, node = null, ready = false;
+  let chain = null, node = null, ready = false, joined = false;
   const send = (m) => node?.port.postMessage(m);
   const ringMsg = (i, extra = {}) => { const r = S.rings[i]; send({ type: 'ring', i, ...r, ...extra }); };
 
@@ -65,7 +66,7 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
   });
   for (const k of GLOB) $('#k-' + k.id).addEventListener('input', (e) => {
     S[k.id] = k.min + (k.max - k.min) * e.target.value / 1000; $('#o-' + k.id).textContent = k.fmt(S[k.id]);
-    if (k.id === 'tempo') send({ type: 'tempo', bpm: S.tempo }); else if (k.id === 'space') chain?.setSpace(S.space); else send({ type: 'spiral', fb: S.fb });
+    if (k.id === 'tempo') { if (joined) session.setTempo(S.tempo); else send({ type: 'tempo', bpm: S.tempo }); } else if (k.id === 'space') chain?.setSpace(S.space); else send({ type: 'spiral', fb: S.fb });
     S.save();
   });
   $('#chips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.sel = +b.dataset.i; S.save(); syncDeck(); });
@@ -161,6 +162,15 @@ import { $, clamp, store, audioChain, muteButton, drawMeter } from '../../packag
       chain.setSpace(S.space);
       $('#mute').disabled = false; ready = true;
       fillLoops(); syncDeck(); listLoops(); emptyState();
+      if (session) { // in a Session (or following one from another window): its tempo, and its play/pause/stop
+        let was = null;
+        session.on('clock', (c) => {
+          if (c.linked === false) { joined = false; was = null; send({ type: 'clock', clock: null }); send({ type: 'tempo', bpm: S.tempo }); return; }
+          joined = true; S.tempo = c.bpm;
+          const k = GLOB[0]; $('#k-tempo').value = 1000 * (clamp(c.bpm, k.min, k.max) - k.min) / (k.max - k.min); $('#o-tempo').textContent = k.fmt(c.bpm);
+          send({ type: 'clock', clock: { bpm: c.bpm, beat: c.beat, at: c.at, running: c.running }, restart: c.running && was !== true }); was = c.running;
+        });
+      }
     } catch (err) { console.error(err); const el = $('#err') || $('#loading'); el.textContent = 'Audio could not start: ' + (err?.message || err); }
   }
   $('#begin').addEventListener('click', begin);

@@ -5,6 +5,7 @@ import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../../packages/ui/kit.js';
 import { Field, PATTERNS } from './rd.js';
+import { session, followTransport } from '../../packages/core-audio/session.js';
 
 {
   const S = store('coral.v1', { key: 9, scale: 'Pentatonic minor', oct: 1, pattern: 'coral', weather: true, tilt: false });
@@ -21,7 +22,7 @@ import { Field, PATTERNS } from './rd.js';
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
   $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct; $('#tilt').checked = S.tilt;
-  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.save(); tune(); });
+  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.save(); tune(); if (id !== 'oct') session?.setKey(S.key, S.scale); });
   $('#tilt').addEventListener('change', (e) => { S.tilt = e.target.checked; S.save(); neutral = null; });
   $('#pattern').innerHTML = Object.entries(PATTERNS).map(([id, p]) => `<option value="${id}">${p.name}</option>`).join('');
   if (!PATTERNS[S.pattern]) S.pattern = 'coral';
@@ -34,7 +35,7 @@ import { Field, PATTERNS } from './rd.js';
   $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings'); linkPanel($('#tune'), $('#sheet'));
-  let chain = null, node = null;
+  let chain = null, node = null, gate = null;
   muteButton($('#mute'), () => chain?.master, iconBtn);
   const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'coral.fx', colour: [255, 111, 145] });
 
@@ -77,8 +78,12 @@ import { Field, PATTERNS } from './rd.js';
       chain = await audioChain(fxPad);
       await chain.addWorklet(new URL('./coral.worklet.js', import.meta.url).href);
       node = new AudioWorkletNode(chain.ctx, 'coral', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-      node.connect(chain.input);
+      gate = new GainNode(chain.ctx); node.connect(gate).connect(chain.input);
       tune(); apply();
+      if (session) {
+        session.on('key', (k) => { if (k.key === S.key && k.scale === S.scale) return; S.key = k.key; if (SCALES[k.scale]) S.scale = k.scale; S.save(); $('#key').value = S.key; $('#scale').value = S.scale; tune(); });
+        followTransport((on) => gate.gain.setTargetAtTime(on ? 1 : 0, chain.ctx.currentTime, on ? 0.6 : 0.5)); // fade out on pause and stop
+      }
       $('#mute').disabled = false; $('#intro').remove();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }
@@ -140,7 +145,12 @@ import { Field, PATTERNS } from './rd.js';
     if (mv < 0.002) for (let i = 0; i < 3; i++) field.seed(Math.random() * GW, Math.random() * GH, 3); // never let it die out
 
     // Read the field under the scan line: each band of rows is one note.
-    scan = (scan + dt / S.scan) % 1;
+    const sc = session?.linked ? session.clock : null;
+    if (!sc) scan = (scan + dt / S.scan) % 1;
+    else if (sc.running) { // in a Session: cross in a whole number of bars (nearest to Scan), from bar 1; held while it's paused
+      const bars = Math.max(1, Math.round(S.scan * sc.bpm / 240));
+      scan = ((session.beatNow() / (bars * 4)) % 1 + 1) % 1;
+    }
     const nb = freqs.length, v = field.v;
     for (let b = 0; b < nb; b++) {
       offs[b] = wanderAt(b, nb, dt);

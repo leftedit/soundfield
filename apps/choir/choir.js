@@ -4,6 +4,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../../packages/ui/kit.js';
+import { session, followTransport } from '../../packages/core-audio/session.js';
 
 {
   const TAU = Math.PI * 2;
@@ -20,11 +21,11 @@ import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('#scale').innerHTML = scaleList.map((n) => `<option>${n}</option>`).join('');
   $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct;
-  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.chord = Math.min(S.chord, SCALES[S.scale].semis.length - 1); S.save(); buildChords(); sendChord(); });
+  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.chord = Math.min(S.chord, SCALES[S.scale].semis.length - 1); S.save(); buildChords(); sendChord(); if (id !== 'oct') session?.setKey(S.key, S.scale); });
   $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings'); linkPanel($('#tune'), $('#sheet'));
-  let chain = null, node = null;
+  let chain = null, node = null, gate = null;
   muteButton($('#mute'), () => chain?.master, iconBtn);
   const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'choir.fx', colour: [232, 196, 106] });
   const syncTide = () => $('#tide').setAttribute('aria-pressed', String(!!S.tide));
@@ -58,9 +59,18 @@ import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../
       chain = await audioChain(fxPad);
       await chain.addWorklet(new URL('./choir.worklet.js', import.meta.url).href);
       node = new AudioWorkletNode(chain.ctx, 'choir', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-      node.connect(chain.input);
+      gate = new GainNode(chain.ctx); node.connect(gate).connect(chain.input);
       node.port.onmessage = (e) => { st = e.data; };
       sendChord(true); apply();
+      if (session) {
+        // In a Session: the shared key (its scale too, when it has the steps chords need), and its transport.
+        session.on('key', (k) => {
+          const sc = SCALES[k.scale]?.semis ? k.scale : S.scale; if (k.key === S.key && sc === S.scale) return;
+          S.key = k.key; S.scale = sc; S.chord = Math.min(S.chord, SCALES[S.scale].semis.length - 1); S.save();
+          $('#key').value = S.key; $('#scale').value = S.scale; buildChords(); sendChord();
+        });
+        followTransport((on) => gate.gain.setTargetAtTime(on ? 1 : 0, chain.ctx.currentTime, on ? 0.6 : 0.5)); // fade out on pause and stop
+      }
       $('#mute').disabled = false; $('#intro').remove();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }
