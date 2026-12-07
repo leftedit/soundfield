@@ -10,6 +10,7 @@ apps/coral            Chemical score: Gray-Scott reaction-diffusion read by a sc
 apps/choir            Kuramoto choir: 96 coupled voices that phase-lock into just intonation
 apps/lattice          Harmonic geometry: a just-intonation Tonnetz; triangles are chords
 apps/reels            Loop mangler: varispeed tape rings, stutter, scratch, wear, feedback spiral
+apps/undertow         Bass: step grooves on strings; plucked, bowed and analogue voices with drive and growl
 packages/ui           Shared page shell and helpers for the newer instruments
 apps/lab              Latency lab: device info, touch capabilities, tap-to-sound + loopback latency, DSP headroom
 ```

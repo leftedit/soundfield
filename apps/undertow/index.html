@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#16110f">
+<title>Undertow</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../packages/ui/shell.css">
+<style>
+/* VOICE: low, warm, physical; strings you can feel through the floor.
+   IDEA: the pattern is drawn on bass strings: notes are beads, lines between them hold or slide.
+   COLOUR: oxblood dark, amber string light, copper where it plays. */
+:root{--bg:#16110f;--bg2:#211915;--ink:#f4e9df;--dim:#ab9a8c;--acc:#e8743f;--on-acc:#2a0f02}
+#deck{position:fixed;left:0;right:0;bottom:0;padding:6px 10px calc(env(safe-area-inset-bottom) + 8px);background:linear-gradient(to top,var(--bg) 90%,transparent);z-index:3}
+.sounds{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none;overscroll-behavior-x:contain}
+.sounds::-webkit-scrollbar{display:none}
+.sounds button{flex:none;min-height:38px;padding:0 13px;font-size:14px}
+.knobs{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.knobs label{display:flex;flex-direction:column;font-size:12px;color:var(--dim)}
+.knobs label span{display:flex;justify-content:space-between}
+.knobs input[type=range]{height:26px}
+.transport{display:flex;gap:6px;align-items:center;margin-top:6px}
+.transport .seg{display:flex;border:1px solid var(--line);border-radius:22px;overflow:hidden}
+.transport .seg button{border:0;border-radius:0;min-height:42px;padding:0 12px;background:transparent}
+.transport .seg button[aria-pressed=true]{background:var(--acc);color:var(--on-acc)}
+.transport .seg button.has:not([aria-pressed=true]){color:var(--ink)}
+.transport .seg button:not(.has):not([aria-pressed=true]){color:var(--dim)}
+.transport .grow{flex:1}
+.transport > button:not(.ib){padding:0 12px}
+#rec[aria-pressed=true]{background:#d8402f;border-color:#d8402f;color:#fff}
+#fx{bottom:calc(env(safe-area-inset-bottom) + 330px)}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Bass strings: tap to place a note, draw a line between notes to hold or slide, hold a note to accent it; the keys at the bottom play live"></canvas>
+<div class="bar">
+  <div class="name">Undertow <small>bass v1.0</small></div>
+  <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
+</div>
+<section id="fx"></section>
+<div id="deck">
+  <div class="sounds" id="sounds" role="group" aria-label="Sound"></div>
+  <div class="knobs" id="knobs"></div>
+  <div class="transport">
+    <button id="play" type="button" aria-pressed="false"></button>
+    <div class="seg" id="slots" aria-label="Patterns"></div>
+    <span class="grow"></span>
+    <button id="dice" type="button" title="Make a new groove">Dice</button>
+    <button id="mutate" type="button" title="Change a few notes">Vary</button>
+    <button id="rec" type="button" aria-pressed="false" title="Record what you play on the keys into the pattern">Rec</button>
+  </div>
+</div>
+<section id="sheet" class="sheet" aria-label="Settings">
+  <h2>Settings <button id="close" type="button">Done</button></h2>
+  <div class="pair">
+    <select id="key" aria-label="Key"></select>
+    <select id="scale" aria-label="Scale"></select>
+    <select id="oct" aria-label="Octave"><option value="1">Low</option><option value="2">Mid</option><option value="3">High</option></select>
+  </div>
+  <div id="sliders"></div>
+  <div class="row"><label for="steps">Steps</label><select id="steps"></select><output></output></div>
+  <div class="row"><label for="chain">Chain</label><input id="chain" type="checkbox"><output></output></div>
+  <p class="hint"><button id="clear" type="button">Clear this pattern</button> &nbsp; <button id="copy" type="button">Copy to next</button></p>
+  <p class="hint">The rows are strings: the lowest note at the bottom. Tap a string to put a note on that step (one note per step); tap it again to take it away. Draw from one note across to the next step and they join: on the same string the note holds, on another string it slides there without restarting, like a fretless or an acid line. Hold a note for a moment to accent it: louder, brighter, more bite.</p>
+  <p class="hint">The keys under the strings play live, and slide when you move along them. With Rec on while the pattern plays, what you play is written into the pattern on the nearest step.</p>
+  <p class="hint">Tone opens the filter. Bite is how hard the filter snaps open on each note and how much it rings. Drive is a valve-style overdrive. Growl adds a talking vowel filter that opens on each note and wobbles in eighth notes. Warmth lifts the lows and rounds the top. Colour tilts the sound from dark to bright. Texture adds grain: finger noise, bow hair, fret buzz and a little analogue drift. Decay is how long notes ring.</p>
+  <p class="hint">Patterns A–D are separate grooves; switching while playing waits for the end of the bar. Chain plays them in turn. Dice makes a new groove in the key; Vary changes a few notes.</p>
+  <p class="hint"><a href="../../index.html">All tools</a></p>
+</section>
+<div id="intro"><div class="card">
+  <h1>Undertow</h1>
+  <p>A bass you build grooves on: plucked wood, bowed cello, warm ladder synths, acid, Reese and growl.</p>
+  <ul><li>Tap the strings to place notes; draw between them to hold or slide.</li><li>Hold a note to accent it.</li><li>Play the keys live; Rec writes them in.</li></ul>
+  <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
+</div></div>
+<script type="module" src="./undertow.js"></script>
+</body>
+</html>
