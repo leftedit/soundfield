@@ -1,6 +1,6 @@
 // core-audio: shared audio plumbing for every instrument in the project.
 // Plain ES module, no build step.
-import { session, appId } from './session.js';
+import { session, appId, inSession } from './session.js';
 
 const PREFS_KEY = 'soundfield.audio';
 
@@ -19,7 +19,7 @@ export function saveAudioPrefs(prefs) {
 let shared = null;
 export async function createContext(opts = {}) {
   const { ignoreSaved, fresh, ...explicit } = opts;
-  if (session && !fresh) { const c = session.ctx; if (c.state !== 'running') { try { await c.resume(); } catch {} } return c; } // one engine for the whole session
+  if (inSession && !fresh) { const c = session.ctx; if (c.state !== 'running') { try { await c.resume(); } catch {} } return c; } // one engine for the whole session
   // One audio engine per page: Android can drop a page off its fast audio path when
   // contexts are created and closed repeatedly. `fresh` is for the lab's comparisons only.
   if (!fresh && shared && shared.state !== 'closed') {
@@ -33,7 +33,7 @@ export async function createContext(opts = {}) {
   // iOS: let Web Audio play through the hardware silent switch.
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
-  if (!fresh) shared = ctx;
+  if (!fresh) { shared = ctx; session?.remote && session.useContext(ctx); } // a page in its own window can follow a Session
   return ctx;
 }
 
@@ -57,7 +57,7 @@ export const loadOnce = (ctx, url, cache) => { if (!cache.has(url)) cache.set(ur
  * blob: URL (some sandboxed hosts refuse direct worklet loads).
  */
 export async function addWorklet(ctx, url) {
-  if (session && ctx === session.ctx) return session.addWorklet(url); // shared engine: each module once, across instruments
+  if (inSession && ctx === session.ctx) return session.addWorklet(url); // shared engine: each module once, across instruments
   let set = loaded.get(ctx);
   if (!set) { set = new Set(); loaded.set(ctx, set); }
   if (set.has(url)) return;
@@ -91,7 +91,7 @@ export function makeReverbIR(ctx, seconds = 6, decay = 2.2) {
 
 /** Keep the screen on while playing. Returns a release function. */
 export function keepAwake() {
-  if (session) return () => {}; // the host keeps the screen on
+  if (inSession) return () => {}; // the host keeps the screen on
   let lock = null, wanted = true;
   const req = async () => {
     try { if (wanted && 'wakeLock' in navigator && document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); } catch {}
@@ -104,9 +104,10 @@ export function keepAwake() {
 
 /** Suspend audio when the page is hidden (saves battery on Android), resume on return. */
 export function autoSuspend(ctx) {
-  if (session) return; // the host suspends and resumes the shared engine
+  if (inSession) return; // the host suspends and resumes the shared engine
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') ctx.suspend().catch(() => {});
+    // A window following a Session keeps playing when it's covered or in the background.
+    if (document.visibilityState === 'hidden') { if (!session?.linked) ctx.suspend().catch(() => {}); }
     else ctx.resume().catch(() => {});
   });
 }
@@ -123,7 +124,7 @@ export function registerOffline(swUrl) {
  * Returns { input, mute(on), muted, onMeter }.
  */
 export async function createMaster(ctx, { ceilingDb = -1, glue: G = {}, makeup: mk = 1.5 } = {}) {
-  if (session && ctx === session.ctx) return session.channel(appId); // a channel on the session's mixer instead
+  if (inSession && ctx === session.ctx) return session.channel(appId); // a channel on the session's mixer instead
   await addWorklet(ctx, new URL('./limiter.worklet.js', import.meta.url).href);
   const input = new GainNode(ctx);
   const glue = new DynamicsCompressorNode(ctx, { threshold: -28, knee: 10, ratio: 3, attack: 0.02, release: 0.3, ...G });
@@ -132,8 +133,10 @@ export async function createMaster(ctx, { ceilingDb = -1, glue: G = {}, makeup: 
     numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
     processorOptions: { ceilingDb, lookahead: 0.003, release: 0.15 },
   });
-  const muteGain = new GainNode(ctx);
-  input.connect(glue).connect(makeup).connect(limiter).connect(muteGain).connect(ctx.destination);
+  const muteGain = new GainNode(ctx), linkMute = new GainNode(ctx);
+  input.connect(glue).connect(makeup).connect(limiter).connect(muteGain).connect(linkMute).connect(ctx.destination);
+  // In its own window while a Session is open: the Session's global mute silences this page too.
+  session?.remote && session.on('transport', (t) => linkMute.gain.setTargetAtTime(t.muted ? 0 : 1, ctx.currentTime, t.muted ? 0.003 : 0.08));
   const m = {
     input, muted: false, meter: { peak: 0, gr: 1 }, ceiling: Math.pow(10, ceilingDb / 20),
     /** Kill switch: down to silence in ~10 ms (no click); back up over ~250 ms. */

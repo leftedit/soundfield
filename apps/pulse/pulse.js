@@ -384,6 +384,7 @@ import { session } from '../../packages/core-audio/session.js';
       if (session) { // follow the session's clock: its tempo, its bars, its play and stop
         let was = null;
         session.on('clock', (c) => {
+          if (c.linked === false) { node.port.postMessage({ type: 'clock', clock: null }); was = null; return; } // the Session closed: back on our own clock
           S.bpm = c.bpm; $('#s-bpm').value = S.bpm; $('#o-bpm').textContent = S.bpm;
           node.port.postMessage({ type: 'clock', clock: { ...c }, restart: c.running && was !== true });
           if (c.running !== running) setRunning(c.running); was = c.running;
@@ -405,7 +406,7 @@ import { session } from '../../packages/core-audio/session.js';
     iconBtn(b, running ? 'stop' : 'play', running ? 'Stop' : 'Play');
     b.classList.toggle('on', !running);
   }
-  const toggleRun = () => (session ? session.setRunning(!running) : setRunning(!running));
+  const toggleRun = () => (session?.linked ? session.setRunning(!running) : setRunning(!running));
   $('#stop').addEventListener('click', toggleRun);
   addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); toggleRun(); } });
 

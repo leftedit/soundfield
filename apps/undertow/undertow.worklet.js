@@ -46,7 +46,9 @@ class Undertow extends AudioWorkletProcessor {
       case 'pat': if (m.queued && this.playing) this.next = m; else { this.steps = m.steps; this.len = m.len; } break;
       case 'tempo': this.bpm = m.bpm; this.swing = m.swing; break;
       case 'clock': { // in a Session: steps come from the shared clock (beat at context time `at`)
-        const was = this.clock?.running; this.clock = m.clock; this.bpm = m.clock.bpm;
+        const was = this.clock?.running; this.clock = m.clock;
+        if (!m.clock) { this.playing = false; this.off(); break; } // back on our own clock
+        this.bpm = m.clock.bpm;
         if (m.clock.running && !was) { this.g = null; this.idx = -1; if (this.next) { this.steps = this.next.steps; this.len = this.next.len; this.next = null; } }
         this.playing = m.clock.running; if (!this.playing && !this.live) this.off();
         break;

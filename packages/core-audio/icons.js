@@ -7,6 +7,7 @@ const SPEAKER = '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColo
 
 export const ICONS = {
   play: S('<path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="currentColor" stroke-width="1.4"/>'),
+  pause: S('<rect x="6.5" y="5.5" width="4" height="13" rx="1.2" fill="currentColor" stroke-width="1.4"/><rect x="13.5" y="5.5" width="4" height="13" rx="1.2" fill="currentColor" stroke-width="1.4"/>'),
   stop: S('<rect x="6.5" y="6.5" width="11" height="11" rx="1.6" fill="currentColor" stroke-width="1.4"/>'),
   sound: S(`${SPEAKER}<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`),
   muted: S(`${SPEAKER}<path d="M16 9.5l5 5M21 9.5l-5 5"/>`),

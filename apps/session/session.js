@@ -2,6 +2,7 @@ import { createContext, createMaster, keepAwake, autoSuspend, registerOffline, l
 import { NOTE_NAMES, SCALES } from '../../packages/core-audio/scales.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store } from '../../packages/ui/kit.js';
+import { epochNow } from '../../packages/core-audio/session.js';
 
 // Session: several instruments in one page, on one audio engine, one clock and one key.
 // Each instrument is its own page in an iframe; through packages/core-audio/session.js it finds
@@ -15,30 +16,36 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   const S = store('session.v1', { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0 });
   if (!SCALES[S.scale]) S.scale = 'Pentatonic major';
   for (const a of APPS) S.mix[a.id] = { db: 0, muted: false, solo: false, pan: 0, ...(S.mix[a.id] || {}) };
-  let ctx = null, master = null, masterFader = null;
+  let ctx = null, master = null, masterFader = null, ready = false;
   const frames = [];
 
   // ---------- the session object the instruments talk to ----------
-  const listeners = { clock: new Set(), key: new Set() };
-  const emit = (type) => { for (const fn of [...listeners[type]]) { try { fn(type === 'clock' ? session.clock : session.key); } catch { listeners[type].delete(fn); } } };
+  const listeners = { clock: new Set(), key: new Set(), transport: new Set() };
+  const emit = (type) => { for (const fn of [...listeners[type]]) { try { fn(session[type]); } catch { listeners[type].delete(fn); } } broadcast(); };
   const modules = new Map(), channels = {};
   const session = {
-    ctx: null,
+    ctx: null, linked: true,
     // Clock: `beat` at context time `at`, moving at `bpm` while running. Bars are 4 beats.
-    clock: { bpm: S.tempo, at: 0, beat: 0, running: S.running },
+    clock: { bpm: S.tempo, at: 0, beat: 0, running: false, linked: true },
     key: { key: S.key, scale: S.scale },
+    // Transport: playing, paused (holds its place) or stopped (back to bar 1); and the global mute.
+    transport: { state: 'stopped', muted: false },
     beatNow() { const c = session.clock; return c.running ? c.beat + Math.max(0, ctx.currentTime - c.at) * c.bpm / 60 : c.beat; },
-    on(type, fn) { listeners[type].add(fn); try { fn(type === 'clock' ? session.clock : session.key); } catch {} return () => listeners[type].delete(fn); },
+    on(type, fn) { listeners[type].add(fn); try { fn(session[type]); } catch {} return () => listeners[type].delete(fn); },
     setTempo(bpm) {
       bpm = clamp(Math.round(bpm), 40, 180); if (bpm === session.clock.bpm) return;
-      const beat = session.beatNow(); session.clock = { ...session.clock, bpm, beat, at: ctx.currentTime }; S.tempo = bpm; S.save(); syncTop(); emit('clock');
+      setClock({ bpm, beat: session.beatNow(), at: ctx.currentTime }); S.tempo = bpm; S.save(); syncTop(); emit('clock');
     },
-    setRunning(on) {
-      if (on === session.clock.running) return;
-      // Play starts from the top of a bar, a moment from now so everyone hears it together.
-      session.clock = on ? { ...session.clock, running: true, beat: 0, at: ctx.currentTime + 0.06 } : { ...session.clock, running: false, beat: session.beatNow(), at: ctx.currentTime };
-      S.running = on; S.save(); syncTop(); emit('clock');
+    play() {
+      if (session.transport.state === 'playing') return;
+      // From where it paused, or the top of bar 1 after a stop; a moment from now so everyone hears it together.
+      setClock({ running: true, beat: session.transport.state === 'paused' ? session.clock.beat : 0, at: ctx.currentTime + 0.06 });
+      setTransport({ state: 'playing' }); S.running = true; S.save();
     },
+    pause() { if (session.transport.state !== 'playing') return; setClock({ running: false, beat: session.beatNow(), at: ctx.currentTime }); setTransport({ state: 'paused' }); S.running = false; S.save(); },
+    stop() { if (session.transport.state === 'stopped') return; setClock({ running: false, beat: 0, at: ctx.currentTime }); setTransport({ state: 'stopped' }); S.running = false; S.save(); },
+    setRunning(on) { on ? session.play() : session.stop(); }, // an instrument's own play/stop button
+    setMuted(on) { master.mute(on); setTransport({ muted: on }); },
     setKey(key, scale = session.key.scale) {
       if (key === session.key.key && scale === session.key.scale) return;
       session.key = { key, scale }; S.key = key; S.scale = scale; S.save(); syncTop(); emit('key');
@@ -70,19 +77,64 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
     ch.pan.pan.setTargetAtTime(m.pan, t, 0.03);
     ch.muteG.gain.setTargetAtTime(off ? 0 : 1, t, off ? 0.004 : 0.06);
   }
+  function setClock(c) { session.clock = { ...session.clock, ...c }; session.clock.epoch = toEpoch(session.clock.at); syncTop(); emit('clock'); }
+  function setTransport(t) { session.transport = { ...session.transport, ...t }; syncTop(); emit('transport'); }
+
+  // ---------- other windows: instruments open in their own tabs or windows follow this transport ----------
+  const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('soundfield-link') : null;
+  function toEpoch(at) { // context time → absolute ms, so another page can find the same moment on its own clock
+    if (!ctx) return epochNow();
+    const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+    return ts && ts.contextTime > 0 ? performance.timeOrigin + ts.performanceTime + (at - ts.contextTime) * 1000 : epochNow() + (at - ctx.currentTime) * 1000;
+  }
+  function broadcast() {
+    if (!bc || !ready) return; const c = session.clock;
+    bc.postMessage({ type: 'state', clock: { bpm: c.bpm, beat: c.beat, running: c.running, epoch: c.epoch }, key: session.key, transport: session.transport });
+  }
+  if (bc) bc.onmessage = (e) => {
+    const m = e.data; if (!m || !ready) return;
+    if (m.type === 'hello') broadcast();
+    else if (m.type === 'req') {
+      if (m.what === 'tempo') session.setTempo(m.bpm); else if (m.what === 'play') session.play(); else if (m.what === 'stop') session.stop();
+      else if (m.what === 'key') session.setKey(m.key, m.scale);
+    }
+  };
+  setInterval(broadcast, 1000); // a heartbeat: followers let go if it stops
+
   const applyAll = () => { for (const a of APPS) apply(a.id); if (masterFader) masterFader.gain.setTargetAtTime(dbGain(S.masterDb), ctx.currentTime, 0.03); };
 
   // ---------- top bar: play, the instruments (tap or swipe), tempo and key, mixer ----------
   $('#tabs').innerHTML = APPS.map((a, i) => `<button type="button" data-i="${i}" style="--c:rgb(${a.col})"><span class="dot"></span>${a.name}</button>`).join('');
-  iconBtn($('#play'), S.running ? 'stop' : 'play', S.running ? 'Stop' : 'Play'); iconBtn($('#mixBtn'), 'mix', 'Mixer'); linkPanel($('#mixBtn'), $('#mix')); iconBtn($('#setBtn'), 'settings', 'Tempo and key'); linkPanel($('#setBtn'), $('#set'));
+  iconBtn($('#play'), 'play', 'Play'); iconBtn($('#stop'), 'stop', 'Stop'); iconBtn($('#gmute'), 'sound', 'Mute everything');
+  iconBtn($('#mixBtn'), 'mix', 'Mixer'); linkPanel($('#mixBtn'), $('#mix')); iconBtn($('#setBtn'), 'settings', 'Key and settings'); linkPanel($('#setBtn'), $('#set'));
   function syncTop() {
-    const on = session.clock.running;
-    iconBtn($('#play'), on ? 'stop' : 'play', on ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(on));
+    const st = session.transport.state, playing = st === 'playing';
+    iconBtn($('#play'), playing ? 'pause' : 'play', playing ? 'Pause' : 'Play'); $('#play').setAttribute('aria-pressed', String(playing));
+    $('#stop').setAttribute('aria-pressed', 'false'); $('#stop').disabled = st === 'stopped';
+    const mu = session.transport.muted; iconBtn($('#gmute'), mu ? 'muted' : 'sound', mu ? 'Unmute everything' : 'Mute everything'); $('#gmute').setAttribute('aria-pressed', String(mu));
+    $('#tVal').textContent = session.clock.bpm; $('#tVal').setAttribute('aria-valuenow', String(session.clock.bpm));
     $('#tempoOut').textContent = session.clock.bpm + ' bpm'; $('#s-tempo').value = session.clock.bpm; $('#o-tempo').textContent = session.clock.bpm;
     $('#keyOut').textContent = NOTE_NAMES[session.key.key] + ' ' + session.key.scale.toLowerCase();
     $('#key').value = session.key.key; $('#scale').value = session.key.scale;
   }
-  $('#play').addEventListener('click', () => ready && session.setRunning(!session.clock.running));
+  $('#play').addEventListener('click', () => { if (ready) session.transport.state === 'playing' ? session.pause() : session.play(); });
+  $('#stop').addEventListener('click', () => ready && session.stop());
+  $('#gmute').addEventListener('click', () => ready && session.setMuted(!session.transport.muted));
+  addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body && ready) { e.preventDefault(); $('#play').click(); } });
+  // Master tempo: − and + step by one (hold to run); drag the number up/down or sideways for bigger moves.
+  const setBpm = (v) => { if (ctx) session.setTempo(v); else { session.clock.bpm = clamp(Math.round(v), 40, 180); S.tempo = session.clock.bpm; S.save(); syncTop(); } };
+  for (const [id, d] of [['tDown', -1], ['tUp', 1]]) {
+    let rep = null; const el = $('#' + id);
+    const go = () => setBpm(session.clock.bpm + d);
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); go(); rep = setTimeout(function r() { go(); rep = setTimeout(r, 70); }, 420); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, () => clearTimeout(rep));
+  }
+  { const el = $('#tVal'); let st = null;
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {} st = { x: e.clientX, y: e.clientY, v: session.clock.bpm }; });
+    el.addEventListener('pointermove', (e) => { if (st) setBpm(st.v + ((st.y - e.clientY) + (e.clientX - st.x)) / 4); });
+    el.addEventListener('pointerup', () => { st = null; }); el.addEventListener('pointercancel', () => { st = null; });
+    el.addEventListener('keydown', (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); setBpm(session.clock.bpm + d); } });
+  }
   $('#mixBtn').addEventListener('click', () => { $('#set').classList.remove('open'); $('#mix').classList.toggle('open'); });
   $('#mixDone').addEventListener('click', () => $('#mix').classList.remove('open'));
   $('#setBtn').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#set').classList.toggle('open'); });
@@ -91,7 +143,7 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
   $('#key').addEventListener('change', (e) => session.setKey(+e.target.value));
   $('#scale').addEventListener('change', (e) => session.setKey(session.key.key, e.target.value));
-  $('#s-tempo').addEventListener('input', (e) => { if (ctx) session.setTempo(+e.target.value); else { session.clock.bpm = +e.target.value; S.tempo = session.clock.bpm; S.save(); syncTop(); } });
+  $('#s-tempo').addEventListener('input', (e) => setBpm(+e.target.value));
   syncTop();
 
   function focus(i, animate = true) {
@@ -103,8 +155,8 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !swiped) focus(+b.dataset.i); });
   // Swipe along the top bar to move between instruments (the instruments keep the rest of the screen).
   let sx = null, swiped = false;
-  const bar = $('.sbar');
-  bar.addEventListener('pointerdown', (e) => { if (e.target.closest('#play,#mixBtn,#setBtn')) return; sx = e.clientX; swiped = false; $('#track').style.transition = 'none'; });
+  const bar = $('#tabs');
+  bar.addEventListener('pointerdown', (e) => { sx = e.clientX; swiped = false; $('#track').style.transition = 'none'; });
   bar.addEventListener('pointermove', (e) => { if (sx == null) return; const dx = e.clientX - sx; if (Math.abs(dx) > 8) swiped = true; if (swiped) $('#track').style.transform = `translateX(calc(${-S.focus * 100}vw + ${dx}px))`; });
   const end = (e) => { if (sx == null) return; const dx = e.clientX - sx; sx = null; if (swiped) focus(S.focus + (dx < -50 ? 1 : dx > 50 ? -1 : 0)); setTimeout(() => { swiped = false; }, 0); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
@@ -188,18 +240,18 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
   }
 
   // ---------- start ----------
-  let ready = false;
   async function begin() {
     try {
       ctx = await createContext(); session.ctx = ctx;
       master = await createMaster(ctx, { ceilingDb: -1, glue: { threshold: -16, knee: 12, ratio: 1.6, attack: 0.05, release: 0.6 }, makeup: 1 });
       masterFader = new GainNode(ctx); masterFader.connect(master.input); applyAll();
-      session.clock.at = ctx.currentTime + 0.1; session.clock.beat = 0;
       window.__session = session;
       autoSuspend(ctx); keepAwake();
       $('#track').innerHTML = APPS.map((a) => `<iframe data-app="${a.id}" title="${a.name}" src="${a.src}" allow="autoplay; screen-wake-lock; accelerometer; gyroscope"></iframe>`).join('');
       frames.push(...$('#track').querySelectorAll('iframe'));
-      $('#intro').remove(); ready = true; focus(S.focus, false); syncTop();
+      $('#intro').remove(); ready = true; focus(S.focus, false);
+      if (S.running) session.play(); else syncTop(); // the instruments pick up the clock as they join
+      broadcast();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }
   $('#begin').addEventListener('click', begin);
@@ -213,7 +265,7 @@ import { $, clamp, store } from '../../packages/ui/kit.js';
     });
     if (ready && $('#mix').classList.contains('open')) { drawMeters(); if (APPS.some((a) => channels[a.id] && channels[a.id].own !== !!channels[a.id].shown)) { for (const a of APPS) if (channels[a.id]) channels[a.id].shown = channels[a.id].own; syncMix(); } }
     // beat light: a soft flash on the play button each beat, brighter on the bar
-    if (ready && session.clock.running) { const b = session.beatNow(), f = 1 - (b % 1); $('#beat').style.opacity = String(f * f * (Math.floor(b) % 4 === 0 ? 1 : 0.45)); } else $('#beat').style.opacity = '0';
+    if (ready && session.transport.state === 'playing') { const b = session.beatNow(), f = 1 - (b % 1); $('#beat').style.opacity = String(f * f * (Math.floor(b) % 4 === 0 ? 1 : 0.45)); } else $('#beat').style.opacity = '0';
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

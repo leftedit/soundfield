@@ -311,7 +311,7 @@ class PulseProcessor extends AudioWorkletProcessor {
       }
       case 'release': if (b) b.held = false; break;
       case 'clock': // in a Session: follow the shared clock (beat at context time `at`, at `bpm`)
-        this.clock = m.clock; this.p.bpm = m.clock.bpm; this.p.running = m.clock.running; if (m.clock.running && m.restart) this.realignAt = true; break;
+        this.clock = m.clock; if (!m.clock) break; this.p.bpm = m.clock.bpm; this.p.running = m.clock.running; if (m.clock.running && m.restart) this.realignAt = true; break;
       case 'realign': for (const x of this.bodies) x.ph = ((x.r * this.Phi + x.off) % 1 + 1) % 1; break;
     }
   }

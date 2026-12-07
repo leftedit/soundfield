@@ -147,6 +147,22 @@ import { session } from '../../packages/core-audio/session.js';
       if (session) {
         session.on('key', (k) => { if (k.key === S.key && k.scale === S.scale) return; S.key = k.key; if (SCALES[k.scale]) S.scale = k.scale; $('#key').value = S.key; $('#scale').value = S.scale; save(); retune(); });
         session.on('clock', () => syncAuto());
+        // The Session's transport: pause or stop lets every note ring off; play brings them back.
+        let tstate = null, held = null;
+        session.on('transport', (t) => {
+          const prev = tstate; tstate = t.state; if (prev === null || prev === t.state) return;
+          if (t.state !== 'playing' && !held) {
+            held = { dots: dots.map((d, i) => (d.on ? i : -1)).filter((i) => i >= 0), chords: S.chords, perc: S.percOn };
+            if (S.chords) for (let k = 0; k < MAXV; k++) node.port.postMessage({ type: 'voice', i: k, on: false });
+            else for (const i of held.dots) toggleDot(i, true);
+            node.port.postMessage({ type: 'perc', on: false, amount: S.perc });
+          } else if (t.state === 'playing' && held) {
+            const h = held; held = null;
+            if (h.chords && S.chords) playChord(ci, true);
+            else if (!S.chords && !dots.some((d) => d.on)) for (const i of h.dots) toggleDot(i, true);
+            node.port.postMessage({ type: 'perc', on: !!S.percOn, amount: S.perc });
+          }
+        });
       }
     } catch (err) {
       console.error(err);

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="soundfield-role" content="host">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#121212">
 <title>Session</title>
@@ -15,14 +16,23 @@
    COLOUR: neutral graphite so each instrument's own colour leads. */
 :root{--bg:#121212;--bg2:#1c1c1c;--ink:#f2efea;--dim:#a7a29a;--acc:#f2efea;--on-acc:#121212}
 html,body{overflow:hidden}
-.sbar{position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 56px);padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;align-items:center;gap:6px;background:var(--bg);border-bottom:1px solid var(--line);z-index:5;touch-action:pan-y;user-select:none}
+.sbar{position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 104px);padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;flex-direction:column;gap:6px;background:var(--bg);border-bottom:1px solid var(--line);z-index:5;user-select:none}
+.tp{display:flex;align-items:center;gap:6px;height:44px}
+.tp .grow{flex:1}
+.tp .ib:disabled{opacity:.35}
+#gmute[aria-pressed=true]{background:#d8402f;border-color:#d8402f;color:#fff}
+.tempo{display:flex;align-items:center;border:1px solid var(--line);border-radius:22px;height:44px;padding:0 2px}
+.tempo button{border:0;background:transparent;min-height:40px;width:36px;padding:0;font-size:20px;border-radius:50%}
+#tVal{min-width:2.2em;text-align:center;font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;cursor:ns-resize;touch-action:none;padding:8px 0}
+.tempo .u{font-size:12px;color:var(--dim);margin:0 2px 0 1px}
+@media(max-width:430px){.tempo .u{display:none}.tp{gap:4px}}
 .pw{position:relative;flex:none}
 #beat{position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--ink);opacity:0;pointer-events:none}
-#tabs{flex:1;display:flex;gap:4px;min-width:0;justify-content:center}
+#tabs{display:flex;gap:4px;min-width:0;justify-content:center;touch-action:pan-y;height:42px}
 #tabs button{min-height:40px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:14px;background:transparent;min-width:0}
 #tabs button .dot{width:9px;height:9px;border-radius:50%;background:var(--c);opacity:.3}
 #tabs button[aria-current=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);font-weight:600}
-#viewport{position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 56px);overflow:hidden}
+#viewport{position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 104px);overflow:hidden}
 #track{display:flex;height:100%;width:max-content;will-change:transform}
 #track iframe{width:100vw;height:100%;border:0;flex:none;display:block;background:#000}
 /* The mixer: console strips in the style of Pulse's (cream channel strips, cap faders, a pan knob). */
@@ -59,9 +69,14 @@ html,body{overflow:hidden}
 </head>
 <body>
 <div class="sbar">
-  <span class="pw"><button id="play" type="button" aria-pressed="true"></button><span id="beat"></span></span>
-  <div id="tabs" role="tablist" aria-label="Instruments: tap one, or swipe along this bar"></div>
-  <button id="mixBtn" type="button" aria-controls="mix"></button><button id="setBtn" type="button" aria-controls="set"></button>
+  <div class="tp" role="toolbar" aria-label="Transport">
+    <span class="pw"><button id="play" type="button" aria-pressed="false"></button><span id="beat"></span></span>
+    <button id="stop" type="button"></button>
+    <div class="tempo"><button id="tDown" type="button" aria-label="Slower">−</button><span id="tVal" role="slider" tabindex="0" aria-label="Tempo, beats per minute: drag to change" aria-valuemin="40" aria-valuemax="180"></span><span class="u">bpm</span><button id="tUp" type="button" aria-label="Faster">+</button></div>
+    <span class="grow"></span>
+    <button id="gmute" type="button" aria-pressed="false"></button><button id="mixBtn" type="button" aria-controls="mix"></button><button id="setBtn" type="button" aria-controls="set"></button>
+  </div>
+  <div id="tabs" role="tablist" aria-label="Instruments: tap one, or swipe along this row"></div>
 </div>
 <div id="viewport"><div id="track"></div></div>
 <section id="mix" class="sheet" aria-label="Mixer">
@@ -74,9 +89,10 @@ html,body{overflow:hidden}
   <div class="info"><span id="tempoOut"></span><span id="keyOut"></span></div>
   <div class="row"><label for="s-tempo">Tempo</label><input id="s-tempo" type="range" min="40" max="180" step="1"><output id="o-tempo"></output></div>
   <div class="pair"><select id="key" aria-label="Key"></select><select id="scale" aria-label="Scale"></select><span></span></div>
-  <p class="hint">Everything here plays on one engine, one clock and one key. Tempo is shared: change it here, in Pulse or in Undertow. Play starts Pulse and Undertow together from the top of a bar; the ring on the play button flashes each beat, brightest on the one. The key is shared: change it here, in Drift or in Undertow.</p>
+  <p class="hint">Everything here plays on one engine, one clock and one key. The transport bar runs everything: play/pause, stop, master tempo (tap − and +, or drag the number) and a global mute. Pause holds the place; stop goes back to bar 1; both let Drift's notes ring off. Tempo can also be changed in Pulse or Undertow, and their play buttons start and stop everything. The ring on the play button flashes each beat, brightest on the one. The key is shared: change it here, in Drift or in Undertow.</p>
   <p class="hint">Drift's chord progression (chord mode, Auto) changes on the bar line, after about as many bars as its "every" time. Pulse's circles and Undertow's steps lock to the same bars, and Undertow's swing sits on that grid.</p>
-  <p class="hint">Swipe along the top bar, or tap a name, to move between instruments. The others keep playing.</p>
+  <p class="hint">Open in other windows: Drift, Pulse or Undertow opened on their own, in another tab or window of this browser, follow this transport too, staying in time with the session (tap Begin in each one). They let go when the Session closes.</p>
+  <p class="hint">Swipe along the row of names, or tap one, to move between instruments. The others keep playing.</p>
   <p class="hint"><a href="../../index.html">All tools</a></p>
 </section>
 <div id="intro"><div class="card">

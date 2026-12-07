@@ -61,13 +61,14 @@
     <select id="oct" aria-label="Octave"><option value="1">Low</option><option value="2">Mid</option><option value="3">High</option></select>
   </div>
   <div id="sliders"></div>
-  <div class="row"><label for="steps">Steps</label><select id="steps"></select><output></output></div>
+  <div class="row"><label for="steps">Steps</label><input id="steps" type="range" min="0" max="3" step="1" list="lens"><output></output></div>
+  <datalist id="lens"><option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option></datalist>
   <div class="row"><label for="chain">Chain</label><input id="chain" type="checkbox"><output></output></div>
   <p class="hint"><button id="clear" type="button">Clear this pattern</button> &nbsp; <button id="copy" type="button">Copy to next</button></p>
   <p class="hint">The rows are strings: the lowest note at the bottom. Tap a string to put a note on that step (one note per step); tap it again to take it away. Draw from one note across to the next step and they join: on the same string the note holds, on another string it slides there without restarting, like a fretless or an acid line. Hold a note for a moment to accent it: louder, brighter, more bite.</p>
   <p class="hint">The keys under the strings play live, and slide when you move along them. With Rec on while the pattern plays, what you play is written into the pattern on the nearest step.</p>
   <p class="hint">Tone opens the filter. Bite is how hard the filter snaps open on each note and how much it rings. Drive is a valve-style overdrive. Growl adds a talking vowel filter that opens on each note and wobbles in eighth notes. Warmth lifts the lows and rounds the top. Colour tilts the sound from dark to bright. Texture adds grain: finger noise, bow hair, fret buzz and a little analogue drift. Decay is how long notes ring.</p>
-  <p class="hint">Patterns A–D are separate grooves; switching while playing waits for the end of the bar. Chain plays them in turn. Dice makes a new groove in the key; Vary changes a few notes.</p>
+  <p class="hint">Steps sets the loop: 4, 8, 16 or 32 sixteenth notes (32 is two bars; on a phone the grid shows 16 at a time, with tabs above it to switch halves). Making a loop longer repeats what's there. Patterns A–D are separate grooves; switching while playing waits for the end of the bar. Chain plays them in turn. Dice makes a new groove in the key; Vary changes a few notes.</p>
   <p class="hint"><a href="../../index.html">All tools</a></p>
 </section>
 <div id="intro"><div class="card">

@@ -8,7 +8,8 @@ import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../
 import { SOUNDS, params } from './sounds.js';
 
 {
-  const TAU = Math.PI * 2, ROWS = 10, MAXS = 16;
+  const TAU = Math.PI * 2, ROWS = 10, MAXS = 32, LENS = [4, 8, 16, 32];
+  let vo = 0; // first step on screen (32-step loops show 16 at a time on a phone)
   // Every scale in the project (shared with the other instruments, so a Session can set one key for all).
   const SCALES = Object.fromEntries(Object.keys(ALL_SCALES).map((n) => [n, scaleSemis(n)]));
   const OLD = { 'Minor pentatonic': 'Pentatonic minor', 'Major pentatonic': 'Pentatonic major' }; // names before v1.1
@@ -25,6 +26,7 @@ import { SOUNDS, params } from './sounds.js';
   });
   if (!SOUNDS[S.sound]) S.sound = 'moog';
   if (OLD[S.scale]) S.scale = OLD[S.scale];
+  for (const p of S.pats) { while (p.steps.length < MAXS) p.steps.push({ r: -1, a: 0, s: 0 }); if (!LENS.includes(p.len)) p.len = LENS.reduce((a, b) => (Math.abs(b - p.len) < Math.abs(a - p.len) ? b : a)); } // up to 32 steps now
   if (!SCALES[S.scale]) S.scale = 'Pentatonic minor';
   let chain = null, node = null, ready = false, playing = false, playingSlot = S.slot, pendingSlot = null;
   const send = (m) => node?.port.postMessage(m);
@@ -68,7 +70,7 @@ import { SOUNDS, params } from './sounds.js';
   function syncSlots() { $('#slots').querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === S.slot)); b.classList.toggle('has', !isEmpty(S.pats[i])); }); }
   $('#slots').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; if (i === S.slot && (!playing || i === playingSlot)) return;
-    S.slot = i; S.save(); syncSlots(); $('#steps').value = pat().len;
+    S.slot = i; S.save(); syncSlots(); syncLen();
     if (!node) return;
     if (playing) { send(patMsg(i, true)); pendingSlot = i === playingSlot ? null : i; } else { send(patMsg(i)); playingSlot = i; }
   });
@@ -76,7 +78,7 @@ import { SOUNDS, params } from './sounds.js';
   function showPlaying() { iconBtn($('#play'), playing ? 'stop' : 'play', playing ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(playing)); }
   $('#play').addEventListener('click', () => {
     if (!ready) return;
-    if (joined) { session.setRunning(!playing); return; } // in a Session, play and stop are shared
+    if (joined && session.linked) { session.setRunning(!playing); return; } // in a Session, play and stop are shared
     playing = !playing;
     if (playing) { send(patMsg(S.slot)); playingSlot = S.slot; pendingSlot = null; }
     send({ type: 'play', on: playing }); iconBtn($('#play'), playing ? 'stop' : 'play', playing ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(playing));
@@ -119,10 +121,14 @@ import { SOUNDS, params } from './sounds.js';
   // ---------- settings ----------
   $('#key').innerHTML = NOTE_NAMES.map((nm, i) => `<option value="${i}">${nm}</option>`).join('');
   $('#scale').innerHTML = Object.keys(SCALES).map((nm) => `<option>${nm}</option>`).join('');
-  $('#steps').innerHTML = Array.from({ length: 13 }, (_, i) => `<option value="${i + 4}">${i + 4}</option>`).join('');
-  $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct; $('#steps').value = pat().len; $('#chain').checked = S.chain;
+  $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct; syncLen(); $('#chain').checked = S.chain;
   for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; S.save(); pushPat(); if (id !== 'oct' && joined) session.setKey(S.key, S.scale); });
-  $('#steps').addEventListener('change', (e) => { pat().len = +e.target.value; pushPat(); });
+  // Loop length: 4, 8, 16 or 32 steps. Growing it repeats what's there, so the groove carries on.
+  $('#steps').addEventListener('input', (e) => {
+    const p = pat(), old = p.len, len = LENS[+e.target.value]; if (len === old) return;
+    if (len > old && !p.steps.slice(old, len).some((x) => x.r >= 0)) for (let i = old; i < len; i++) p.steps[i] = { ...p.steps[i % old] };
+    p.len = len; if (vo >= len) vo = 0; syncLen(); pushPat();
+  });
   $('#chain').addEventListener('change', (e) => { S.chain = e.target.checked; S.save(); if (playing && S.chain) queueChain(); });
   $('#clear').addEventListener('click', () => { const p = pat(); for (let i = 0; i < MAXS; i++) p.steps[i] = { r: -1, a: 0, s: 0 }; pushPat(); });
   $('#copy').addEventListener('click', () => { const j = (S.slot + 1) % 4; S.pats[j] = JSON.parse(JSON.stringify(pat())); S.save(); syncSlots(); });
@@ -150,7 +156,7 @@ import { SOUNDS, params } from './sounds.js';
   function onState(m) {
     st = m; stAt = performance.now();
     if (m.wrap) {
-      if (pendingSlot != null) { playingSlot = pendingSlot; pendingSlot = null; if (S.chain) { S.slot = playingSlot; $('#steps').value = pat().len; syncSlots(); } }
+      if (pendingSlot != null) { playingSlot = pendingSlot; pendingSlot = null; if (S.chain) { S.slot = playingSlot; syncLen(); syncSlots(); } }
       if (S.chain && playing) queueChain();
     }
   }
@@ -166,6 +172,7 @@ import { SOUNDS, params } from './sounds.js';
       $('#intro').remove(); $('#mute').disabled = false; ready = true; layout();
       if (session) { // join the session: its clock (tempo, bars, play/stop) and its key
         session.on('clock', (c) => {
+          if (c.linked === false) { send({ type: 'clock', clock: null }); playing = false; showPlaying(); return; } // the Session closed
           S.tempo = c.bpm; setSlider('tempo', c.bpm);
           if (c.running && !playing) { send(patMsg(S.slot)); playingSlot = S.slot; pendingSlot = null; }
           send({ type: 'tempo', bpm: S.tempo, swing: S.swing }); send({ type: 'clock', clock: { ...c } });
@@ -180,6 +187,7 @@ import { SOUNDS, params } from './sounds.js';
 
   // ---------- geometry ----------
   const cv = $('#stage'), g = cv.getContext('2d');
+  function syncLen() { const k = LENS.indexOf(pat().len); $('#steps').value = k < 0 ? 2 : k; $('#steps').nextElementSibling.textContent = pat().len; if (vo >= pat().len) vo = 0; }
   let W = 0, H = 0, DPR = 1, gx0 = 34, gx1 = 0, gy0 = 92, gy1 = 0, ky0 = 0, ky1 = 0;
   function layout() {
     DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
@@ -188,9 +196,13 @@ import { SOUNDS, params } from './sounds.js';
     ky1 = deckTop - 6; ky0 = ky1 - 50; gy1 = ky0 - 16; gy0 = 92; gx0 = 34; gx1 = W - 12;
   }
   addEventListener('resize', layout); layout(); setTimeout(layout, 300);
-  const len = () => pat().len, cw = () => (gx1 - gx0) / len(), rh = () => (gy1 - gy0) / ROWS;
-  const colX = (c) => gx0 + (c + 0.5) * cw(), rowY = (r) => gy1 - (r + 0.5) * rh();
-  const cellAt = (x, y) => ({ c: clamp(Math.floor((x - gx0) / cw()), 0, len() - 1), r: clamp(Math.floor((gy1 - y) / rh()), 0, ROWS - 1) });
+  // 32 steps don't fit a phone: show 16 at a time, with page tabs (wide screens show them all).
+  const len = () => pat().len, vc = () => (len() > 16 && W < 640 ? 16 : len()), paged = () => vc() < len();
+  const cw = () => (gx1 - gx0) / vc(), rh = () => (gy1 - gy0) / ROWS;
+  const colX = (c) => gx0 + (c - vo + 0.5) * cw(), rowY = (r) => gy1 - (r + 0.5) * rh();
+  const cellAt = (x, y) => ({ c: vo + clamp(Math.floor((x - gx0) / cw()), 0, vc() - 1), r: clamp(Math.floor((gy1 - y) / rh()), 0, ROWS - 1) });
+  const pageTab = (k) => ({ x: W - 12 - (2 - k) * 62, y: 60, w: 58, h: 26 });
+  const pageAt = (x, y) => { if (!paged()) return -1; for (let k = 0; k < 2; k++) { const t = pageTab(k); if (x >= t.x && x <= t.x + t.w && y >= t.y - 6 && y <= t.y + t.h + 6) return k; } return -1; };
   const keyAt = (x) => clamp(Math.floor((x - 10) / ((W - 20) / ROWS)), 0, ROWS - 1);
   const inGrid = (x, y) => y >= gy0 - 6 && y <= gy1 + 6 && x >= gx0 - 10, inKeys = (y) => y >= ky0 - 4 && y <= ky1 + 6;
 
@@ -214,6 +226,7 @@ import { SOUNDS, params } from './sounds.js';
     onDown(p) {
       if (!ready) return;
       if (inKeys(p.y)) { const r = keyAt(p.x); liveKeys.set(p.id, r); p.data = { key: r }; send({ type: 'live', m: midiOf(r), on: true, vel: 0.85 }); recWrite(r, p.data); return; }
+      const pg = pageAt(p.x, p.y); if (pg >= 0) { vo = pg * 16; return; }
       if (!inGrid(p.x, p.y)) return;
       const { c, r } = cellAt(p.x, p.y), s = pat().steps[c];
       const existing = s.r === r;
@@ -247,10 +260,16 @@ import { SOUNDS, params } from './sounds.js';
   let wob = 0;
   function frame(now) {
     g.fillStyle = '#16110f'; g.fillRect(0, 0, W, H);
-    const P = pat(), L = P.len, CW = cw(), RH = rh(), showing = !playing || S.slot === playingSlot;
+    const P = pat(), L = P.len, CW = cw(), RH = rh(), showing = !playing || S.slot === playingSlot, V0 = vo, V1 = Math.min(L, vo + vc());
     // beats and the playhead
-    for (let c = 0; c < L; c++) if (c % 4 === 0) { g.fillStyle = 'rgba(244,233,223,0.035)'; g.fillRect(gx0 + c * CW, gy0, CW, gy1 - gy0); }
-    if (st.step >= 0 && showing) { const x = gx0 + st.step * CW; const gr = g.createLinearGradient(x, 0, x + CW, 0); gr.addColorStop(0, 'rgba(232,116,63,0.06)'); gr.addColorStop(0.5, 'rgba(232,116,63,0.2)'); gr.addColorStop(1, 'rgba(232,116,63,0.06)'); g.fillStyle = gr; g.fillRect(x, gy0, CW, gy1 - gy0); }
+    for (let c = V0; c < V1; c++) if (c % 4 === 0) { g.fillStyle = 'rgba(244,233,223,0.035)'; g.fillRect(gx0 + (c - V0) * CW, gy0, CW, gy1 - gy0); }
+    if (paged()) for (let k = 0; k < 2; k++) { // page tabs; a dot shows where the playhead is
+      const t = pageTab(k), on = vo === k * 16, here = showing && st.step >= 0 && Math.floor(st.step / 16) === k;
+      g.fillStyle = on ? 'rgba(232,116,63,0.85)' : 'rgba(244,233,223,0.07)'; g.beginPath(); g.roundRect(t.x, t.y, t.w, t.h, 13); g.fill();
+      g.fillStyle = on ? '#2a0f02' : 'rgba(244,233,223,0.75)'; g.font = '600 12px "Instrument Sans", system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(k ? '17–32' : '1–16', t.x + t.w / 2 - (here ? 4 : 0), t.y + 17);
+      if (here) { g.beginPath(); g.arc(t.x + t.w - 9, t.y + t.h / 2, 3, 0, TAU); g.fill(); }
+    }
+    if (st.step >= V0 && st.step < V1 && showing) { const x = gx0 + (st.step - V0) * CW; const gr = g.createLinearGradient(x, 0, x + CW, 0); gr.addColorStop(0, 'rgba(232,116,63,0.06)'); gr.addColorStop(0.5, 'rgba(232,116,63,0.2)'); gr.addColorStop(1, 'rgba(232,116,63,0.06)'); g.fillStyle = gr; g.fillRect(x, gy0, CW, gy1 - gy0); }
     // strings: thick at the bottom; the sounding one vibrates
     wob += 0.9;
     const midiNow = 12 * Math.log2(st.f / 440) + 69;
@@ -267,14 +286,14 @@ import { SOUNDS, params } from './sounds.js';
     }
     // joins: holds and slides
     const rad = Math.min(CW, RH) * 0.3;
-    for (let c = 0; c < L - 1; c++) {
+    for (let c = V0; c < V1 - 1; c++) {
       const a = P.steps[c], b = P.steps[c + 1]; if (a.r < 0 || !a.s || b.r < 0) continue;
       const x0 = colX(c), y0 = rowY(a.r), x1 = colX(c + 1), y1 = rowY(b.r);
       g.strokeStyle = 'rgba(232,116,63,0.75)'; g.lineWidth = a.r === b.r ? rad * 1.3 : 3; g.lineCap = 'round';
       g.beginPath(); g.moveTo(x0, y0); if (a.r === b.r) g.lineTo(x1, y1); else g.bezierCurveTo((x0 + x1) / 2, y0, (x0 + x1) / 2, y1, x1, y1); g.stroke();
     }
     // notes
-    for (let c = 0; c < L; c++) {
+    for (let c = V0; c < V1; c++) {
       const s = P.steps[c]; if (s.r < 0) continue;
       const x = colX(c), y = rowY(s.r), hot = showing && c === st.step && playing;
       g.beginPath(); g.arc(x, y, rad * (s.a ? 1.15 : 0.9) * (hot ? 1.15 : 1), 0, TAU);
