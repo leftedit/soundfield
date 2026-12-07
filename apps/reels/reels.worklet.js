@@ -52,7 +52,7 @@ class Reels extends AudioWorkletProcessor {
   }
   // Load (or restore) a ring's working copy of its loop.
   load(r, keepPos) {
-    const b = this.bufs[r.id]; if (!b) return;
+    const b = this.bufs[r.id]; if (!b) { r.L = r.R = null; r.len = 0; r.amp = 0; return; }
     const len = Math.min(b.L.length, Math.round(b.beats * 60 / b.bpm * sampleRate));
     if (!r.L || r.L.length !== len) { r.L = new Float32Array(len); r.R = new Float32Array(len); }
     r.L.set(b.L.subarray(0, len)); r.R.set(b.R.subarray(0, len));

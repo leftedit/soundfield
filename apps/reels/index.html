@@ -33,6 +33,7 @@
 .knobs input[type=range]{height:28px}
 .glob{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin-top:4px;padding-top:6px;border-top:1px solid var(--line)}
 #fx{bottom:calc(env(safe-area-inset-bottom) + 300px)}
+#empty{position:fixed;inset:0 0 auto 0;top:30%;display:grid;place-items:center;z-index:8;pointer-events:none;text-align:center}#empty[hidden]{display:none}#empty>div{pointer-events:auto;background:rgba(20,19,17,.88);padding:18px 22px;border-radius:18px;max-width:280px}#empty p{margin:0 0 12px;color:var(--ink,#f1ece4)}#empty small{display:block;margin-top:10px;color:var(--dim)}#empty button,#addMore{background:rgb(255,122,47);color:#141311;border:0;border-radius:999px;padding:10px 18px;font:inherit;font-weight:600}#lib{list-style:none;margin:6px 0 10px;padding:0}#lib li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(241,236,228,.08)}#lib li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lib .none{color:var(--dim)}#lib button{background:none;border:1px solid rgba(241,236,228,.2);color:inherit;border-radius:999px;padding:5px 10px;font:inherit}
 #loading{position:fixed;inset:0;display:none;place-items:center;color:var(--dim);z-index:9;pointer-events:none}
 </style>
 </head>
@@ -58,16 +59,20 @@
   <h2>Settings <button id="close" type="button">Done</button></h2>
   <div class="row"><label for="div">Spiral time</label><select id="div"><option value="1">1/16</option><option value="2">1/8</option><option value="3">Dotted 1/8</option><option value="4">1/4</option><option value="6">Dotted 1/4</option><option value="8">1/2</option></select><output></output></div>
   <p class="hint"><button id="align" type="button">Line the reels up</button> &nbsp; <button id="restore" type="button">Restore worn tape</button></p>
-  <p class="hint"><label>Load your own loop <input id="file" type="file" accept="audio/*"></label> It goes on the selected reel; the tempo is guessed from its length.</p>
+  <div class="row"><label>Your loops</label><button id="addMore" type="button">Add loops…</button></div>
+  <ul id="lib"></ul>
+  <p class="hint">Loops you add are kept on this phone only; they are never uploaded. The length in bars sets the tempo: if a loop plays at the wrong speed, pick another length.</p>
   <p class="hint">Three reels play loops on one tempo. Touch a ring to catch it: hold still and it stutters the moment you caught; slide toward the centre for faster stutters (down to a buzz), outward for longer ones; sweep around the ring to scratch through it. Let go and it drops back in time.</p>
   <p class="hint">Chaos lets the reel misbehave on its own: at each 16th it may stutter, jump to another slice, reverse, leap an octave, drop out or tape-stop. Wear writes what it plays back onto the tape through a tired tape machine, so the loop slowly disintegrates; it wears fastest where you stutter. Drift runs the reel slightly fast or slow so it phases against the others. Tone is low-pass to the left, high-pass to the right.</p>
   <p class="hint">Spiral is a feedback delay in time with the tempo; each reel sends into it. Past about 85% it starts to feed on itself and howl, but it cannot run away. Tempo repitches every loop, like a sampler.</p>
   <p class="hint"><a href="../../index.html">All tools</a></p>
 </section>
-<div id="loading" role="status">Loading loops…</div>
+<div id="loading" role="status">Loading your loops…</div>
+<input id="file" type="file" accept="audio/*" multiple hidden>
+<div id="empty" hidden><div><p>Add drum loops from your phone to put them on the reels.</p><button id="addLoops" type="button">Add loops</button><small>They stay on this phone.</small></div></div>
 <div id="intro"><div class="card">
   <h1>Reels</h1>
-  <p>Drum loops on three rings. Catch them, stutter them, wear them out, feed them back.</p>
+  <p>Your drum loops on three rings. Catch them, stutter them, wear them out, feed them back.</p>
   <ul><li>Touch a ring and hold: it stutters. Slide inward: faster.</li><li>Sweep around a ring to scratch.</li><li>Chaos, Wear and Spiral do the rest on their own.</li></ul>
   <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
 </div></div>
