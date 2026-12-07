@@ -4,6 +4,7 @@ import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { SOUNDS } from './sounds.js';
+import { session } from '../../packages/core-audio/session.js';
 
 {
   const N = 128, MAXV = 8, DOTS = 10, TAU = Math.PI * 2;
@@ -44,7 +45,7 @@ import { SOUNDS } from './sounds.js';
   $('#key').innerHTML = NOTE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('#scale').innerHTML = Object.keys(SCALES).map((n) => `<option>${n}</option>`).join('');
   $('#key').value = S.key; $('#scale').value = S.scale; $('#oct').value = S.oct; $('#tilt').checked = S.tilt;
-  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; retune(); save(); });
+  for (const id of ['key', 'scale', 'oct']) $('#' + id).addEventListener('change', (e) => { S[id] = id === 'scale' ? e.target.value : +e.target.value; retune(); save(); if (id !== 'oct') session?.setKey(S.key, S.scale); });
   $('#tilt').addEventListener('change', (e) => { S.tilt = e.target.checked; if (S.tilt) { askMotion(); recentre(); } apply(); save(); });
 
   // ---------- kill switch ----------
@@ -143,6 +144,10 @@ import { SOUNDS } from './sounds.js';
       }
       $('#mute').disabled = false;
       $('#intro').remove();
+      if (session) {
+        session.on('key', (k) => { if (k.key === S.key && k.scale === S.scale) return; S.key = k.key; if (SCALES[k.scale]) S.scale = k.scale; $('#key').value = S.key; $('#scale').value = S.scale; save(); retune(); });
+        session.on('clock', () => syncAuto());
+      }
     } catch (err) {
       console.error(err);
       $('#err').textContent = 'Audio could not start: ' + (err?.message || err);
@@ -258,7 +263,19 @@ import { SOUNDS } from './sounds.js';
   $('#prog').innerHTML = Object.keys(PROGS).map((n) => `<option>${n}</option>`).join('');
   $('#prog').value = S.prog;
   $('#prog').addEventListener('change', (e) => { S.prog = e.target.value; save(); if (S.chords && node) playChord(0); });
-  const syncAuto = () => { $('#auto').setAttribute('aria-pressed', String(S.auto)); $('#everyOut').textContent = `${Math.round(S.every)} s`; };
+  // In a Session the progression moves on the bar line: about `every` seconds, rounded to whole bars.
+  const barsPer = () => Math.max(1, Math.round(S.every * session.clock.bpm / 60 / 4));
+  const onBars = () => !!(session && session.clock.running);
+  const syncAuto = () => { $('#auto').setAttribute('aria-pressed', String(S.auto)); $('#everyOut').textContent = onBars() ? `${barsPer()} bar${barsPer() > 1 ? 's' : ''}` : `${Math.round(S.every)} s`; };
+  if (session) {
+    let lastBar = null;
+    setInterval(() => { // a timer, not the drawing loop: keeps time while Drift is off screen
+      if (!onBars() || !node) { lastBar = null; return; }
+      const bar = Math.floor(session.beatNow() / 4);
+      if (lastBar !== null && bar !== lastBar && S.chords && S.auto && bar % barsPer() === 0) playChord(ci + 1, true);
+      lastBar = bar;
+    }, 25);
+  }
   $('#auto').addEventListener('click', () => { S.auto = !S.auto; chordAt = performance.now(); save(); syncAuto(); });
   $('#every').value = S.every;
   $('#every').addEventListener('input', (e) => { S.every = +e.target.value; save(); syncAuto(); });
@@ -431,8 +448,8 @@ import { SOUNDS } from './sounds.js';
   }
   function drawChords() {
     const list = progList(), n = list.length, pw = W / n, top = H - 96 + 10, ph = 66;
-    if (S.auto && node && performance.now() - chordAt > S.every * 1000) playChord(ci + 1, true);
-    const prog = clamp((performance.now() - chordAt) / (S.every * 1000), 0, 1);
+    if (!onBars() && S.auto && node && performance.now() - chordAt > S.every * 1000) playChord(ci + 1, true);
+    const prog = onBars() ? (session.beatNow() / 4 % barsPer()) / barsPer() : clamp((performance.now() - chordAt) / (S.every * 1000), 0, 1);
     g.textAlign = 'center';
     list.forEach((c, i) => {
       const x = i * pw + 4, w = pw - 8, on = i === ci;

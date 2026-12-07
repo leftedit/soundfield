@@ -2,6 +2,7 @@ import { createContext, addWorklet, createMaster, makeReverbIR, keepAwake, autoS
 import { Gestures } from '../../packages/gesture/gesture.js';
 import { createFxPad } from '../../packages/core-audio/fxpad.js';
 import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
+import { session } from '../../packages/core-audio/session.js';
 
 {
   const TAU = Math.PI * 2;
@@ -347,9 +348,11 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
   $('#mixBtn').addEventListener('click', () => { $('#sheet').classList.remove('open'); $('#mix').classList.toggle('open'); });
   $('#mixClose').addEventListener('click', () => $('#mix').classList.remove('open'));
   $('#mixReset').addEventListener('click', () => { S.mix[S.preset] = []; loadPreset(); save(); });
+  let joined = false; // in a Session, once following its clock
   function apply() {
     if (!node) return;
     node.port.postMessage({ type: 'params', params: { bpm: S.bpm, pull: S.pull, drift: S.drift, level: S.volume * 0.8 } });
+    if (joined) session.setTempo(S.bpm); // in a Session the tempo is shared
     const t = ctx.currentTime;
     wet.gain.setTargetAtTime(S.space * 0.8, t, 0.05);
     dry.gain.setTargetAtTime(1 - S.space * 0.3, t, 0.05);
@@ -378,6 +381,15 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
       keepAwake();
       $('#mute').disabled = false; $('#stop').disabled = false;
       $('#intro').remove();
+      if (session) { // follow the session's clock: its tempo, its bars, its play and stop
+        let was = null;
+        session.on('clock', (c) => {
+          S.bpm = c.bpm; $('#s-bpm').value = S.bpm; $('#o-bpm').textContent = S.bpm;
+          node.port.postMessage({ type: 'clock', clock: { ...c }, restart: c.running && was !== true });
+          if (c.running !== running) setRunning(c.running); was = c.running;
+        });
+        joined = true;
+      }
     } catch (err) {
       console.error(err);
       $('#err').textContent = 'Audio could not start: ' + (err?.message || err);
@@ -393,8 +405,9 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
     iconBtn(b, running ? 'stop' : 'play', running ? 'Stop' : 'Play');
     b.classList.toggle('on', !running);
   }
-  $('#stop').addEventListener('click', () => setRunning(!running));
-  addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); setRunning(!running); } });
+  const toggleRun = () => (session ? session.setRunning(!running) : setRunning(!running));
+  $('#stop').addEventListener('click', toggleRun);
+  addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); toggleRun(); } });
 
   // ---------- kill switch ----------
   function setMute(on) {
@@ -491,7 +504,7 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
           sendMutes(); remember(i, 'muted', muted[i]); syncMixer();
         } else if (p.data.moved) node.port.postMessage({ type: 'release', i: p.data.ring });
       }
-      if (k === 'tempo' && !p.data.dragged && performance.now() - p.t0 < 400) setRunning(!running);
+      if (k === 'tempo' && !p.data.dragged && performance.now() - p.t0 < 400) toggleRun();
       if (k === 'pinch' || k === 'strip' || k === 'tempo') save();
       if (gest.pointers.size < 2) pinch = null;
     },

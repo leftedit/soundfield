@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#121212">
+<title>Session</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../packages/ui/shell.css">
+<style>
+/* VOICE: quiet host; the instruments are the stage.
+   IDEA: one engine, one clock, one key; swipe the top strip to move between instruments.
+   COLOUR: neutral graphite so each instrument's own colour leads. */
+:root{--bg:#121212;--bg2:#1c1c1c;--ink:#f2efea;--dim:#a7a29a;--acc:#f2efea;--on-acc:#121212}
+html,body{overflow:hidden}
+.sbar{position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 56px);padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;align-items:center;gap:6px;background:var(--bg);border-bottom:1px solid var(--line);z-index:5;touch-action:pan-y;user-select:none}
+.pw{position:relative;flex:none}
+#beat{position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--ink);opacity:0;pointer-events:none}
+#tabs{flex:1;display:flex;gap:6px;min-width:0;justify-content:center}
+#tabs button{min-height:40px;padding:0 14px;display:flex;align-items:center;gap:7px;font-size:15px;background:transparent}
+#tabs button .dot{width:9px;height:9px;border-radius:50%;background:var(--c);opacity:.3}
+#tabs button[aria-current=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);font-weight:600}
+#viewport{position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 56px);overflow:hidden}
+#track{display:flex;height:100%;width:max-content;will-change:transform}
+#track iframe{width:100vw;height:100%;border:0;flex:none;display:block;background:#000}
+#mix .info{display:flex;justify-content:space-between;color:var(--dim);font-size:14px;margin:-4px 0 8px}
+.ch{display:grid;grid-template-columns:4.2em minmax(0,1fr) 4.6em auto;grid-template-rows:auto 6px;align-items:center;gap:4px 10px;padding:6px 0}
+.ch .nm{color:var(--c);font-weight:600}
+.ch .mt{grid-column:2/3;width:100%;height:6px;border-radius:3px}
+.ch output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.ch button{min-height:38px;padding:0 12px}
+</style>
+</head>
+<body>
+<div class="sbar">
+  <span class="pw"><button id="play" type="button" aria-pressed="true"></button><span id="beat"></span></span>
+  <div id="tabs" role="tablist" aria-label="Instruments: tap one, or swipe along this bar"></div>
+  <button id="mixBtn" type="button" aria-controls="mix"></button>
+</div>
+<div id="viewport"><div id="track"></div></div>
+<section id="mix" class="sheet" aria-label="Mixer, tempo and key">
+  <h2>Session <button id="mixDone" type="button">Done</button></h2>
+  <div class="info"><span id="tempoOut"></span><span id="keyOut"></span></div>
+  <div class="row"><label for="s-tempo">Tempo</label><input id="s-tempo" type="range" min="40" max="180" step="1"><output></output></div>
+  <div class="pair"><select id="key" aria-label="Key"></select><select id="scale" aria-label="Scale"></select><span></span></div>
+  <div id="faders"></div>
+  <p class="hint">Everything here plays on one engine, one clock and one key. Tempo is shared: change it here or in Pulse. Play starts every clocked instrument from the top of a bar; the ring on the play button flashes each beat, brightest on the one. The key is shared: change it here or in Drift.</p>
+  <p class="hint">Drift's chord progression (chord mode, Auto) changes on the bar line in a session, after about as many bars as its "every" time; Pulse's circles lock to the same bars. Each instrument keeps its own sounds, effects pad and mute; the faders here set their balance. Double-tap a fader to reset it.</p>
+  <p class="hint">Swipe along the top bar, or tap a name, to move between instruments. The others keep playing.</p>
+  <p class="hint"><a href="../../index.html">All tools</a></p>
+</section>
+<div id="intro"><div class="card">
+  <h1>Session</h1>
+  <p>Drift and Pulse together, on one clock and in one key.</p>
+  <ul><li>Swipe along the top bar to move between them; both keep playing.</li><li>Tempo, key and the mix are behind the mixer button.</li><li>Play starts the beat from the top of a bar.</li></ul>
+  <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
+</div></div>
+<script type="module" src="./session.js"></script>
+</body>
+</html>

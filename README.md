@@ -5,6 +5,7 @@ Browser touch instruments, Android-first. Plain ES modules, no build step.
 ```
 packages/core-audio   AudioContext setup, worklet loading, reverb IR, wake lock, scales
 packages/gesture      Pointer Events → per-finger features (position, velocity, contact size, pressure)
+apps/session          Several instruments at once: one engine, one clock, one key (Drift + Pulse so far)
 apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable), with 11 sounds
 apps/coral            Chemical score: Gray-Scott reaction-diffusion read by a scan line as a tone bank
 apps/choir            Kuramoto choir: 96 coupled voices that phase-lock into just intonation

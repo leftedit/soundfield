@@ -39,3 +39,4 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc)}
 .hint{font-size:13px;color:var(--dim);margin:10px 0 0}
 #fx{top:calc(env(safe-area-inset-top) + 76px);bottom:calc(env(safe-area-inset-bottom) + 70px)}
 @media (prefers-reduced-motion:reduce){.sheet{transition:none}}
+.in-session #intro{display:none}

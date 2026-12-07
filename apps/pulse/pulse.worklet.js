@@ -310,6 +310,8 @@ class PulseProcessor extends AudioWorkletProcessor {
         break;
       }
       case 'release': if (b) b.held = false; break;
+      case 'clock': // in a Session: follow the shared clock (beat at context time `at`, at `bpm`)
+        this.clock = m.clock; this.p.bpm = m.clock.bpm; this.p.running = m.clock.running; if (m.clock.running && m.restart) this.realignAt = true; break;
       case 'realign': for (const x of this.bodies) x.ph = ((x.r * this.Phi + x.off) % 1 + 1) % 1; break;
     }
   }
@@ -318,6 +320,12 @@ class PulseProcessor extends AudioWorkletProcessor {
     const out = outputs[0], L = out[0], R = out[1] || out[0];
     const n = L.length, sr = sampleRate, p = this.p;
     const f0 = p.bpm / 60;
+    const C = this.clock;
+    if (C && C.running) { // the session's clock sets where we are; wait for its downbeat
+      const t = currentFrame / sr;
+      if (t < C.at) p.running = false;
+      else { p.running = true; this.Phi = C.beat + (t - C.at) * C.bpm / 60; if (this.realignAt) { this.realignAt = false; for (const x of this.bodies) x.ph = ((x.r * this.Phi + x.off) % 1 + 1) % 1; } }
+    }
     L.fill(0); if (R !== L) R.fill(0);
     let cr = 0, ci = 0, cn = 0;
 
@@ -345,7 +353,7 @@ class PulseProcessor extends AudioWorkletProcessor {
       cr += Math.cos(TAU * e); ci += Math.sin(TAU * e); cn++;
       this.phOut[i] = b.ph;
     }
-    if (p.running) this.Phi += f0 * n / sr; // stopped: the clock and every body freeze in place
+    if (p.running && !(C && C.running)) this.Phi += f0 * n / sr; // stopped: the clock and every body freeze in place
 
     const lvl = p.level;
     for (let j = 0; j < n; j++) { L[j] = soft(L[j]) * lvl; if (R !== L) R[j] = soft(R[j]) * lvl; }

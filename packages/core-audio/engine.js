@@ -1,5 +1,6 @@
 // core-audio: shared audio plumbing for every instrument in the project.
 // Plain ES module, no build step.
+import { session, appId } from './session.js';
 
 const PREFS_KEY = 'soundfield.audio';
 
@@ -18,6 +19,7 @@ export function saveAudioPrefs(prefs) {
 let shared = null;
 export async function createContext(opts = {}) {
   const { ignoreSaved, fresh, ...explicit } = opts;
+  if (session && !fresh) { const c = session.ctx; if (c.state !== 'running') { try { await c.resume(); } catch {} } return c; } // one engine for the whole session
   // One audio engine per page: Android can drop a page off its fast audio path when
   // contexts are created and closed repeatedly. `fresh` is for the lab's comparisons only.
   if (!fresh && shared && shared.state !== 'closed') {
@@ -47,12 +49,15 @@ export function supportsRenderSize() {
 }
 
 const loaded = new WeakMap();
+/** Load a worklet module once per engine (the Session host uses this for every instrument). */
+export const loadOnce = (ctx, url, cache) => { if (!cache.has(url)) cache.set(url, ctx.audioWorklet.addModule(url).catch(async () => { const src = await (await fetch(url)).text(); return ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); })); return cache.get(url); };
 
 /**
  * Load an AudioWorklet module. Tries the URL directly, then falls back to a
  * blob: URL (some sandboxed hosts refuse direct worklet loads).
  */
 export async function addWorklet(ctx, url) {
+  if (session && ctx === session.ctx) return session.addWorklet(url); // shared engine: each module once, across instruments
   let set = loaded.get(ctx);
   if (!set) { set = new Set(); loaded.set(ctx, set); }
   if (set.has(url)) return;
@@ -86,6 +91,7 @@ export function makeReverbIR(ctx, seconds = 6, decay = 2.2) {
 
 /** Keep the screen on while playing. Returns a release function. */
 export function keepAwake() {
+  if (session) return () => {}; // the host keeps the screen on
   let lock = null, wanted = true;
   const req = async () => {
     try { if (wanted && 'wakeLock' in navigator && document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); } catch {}
@@ -98,6 +104,7 @@ export function keepAwake() {
 
 /** Suspend audio when the page is hidden (saves battery on Android), resume on return. */
 export function autoSuspend(ctx) {
+  if (session) return; // the host suspends and resumes the shared engine
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') ctx.suspend().catch(() => {});
     else ctx.resume().catch(() => {});
@@ -116,6 +123,7 @@ export function registerOffline(swUrl) {
  * Returns { input, mute(on), muted, onMeter }.
  */
 export async function createMaster(ctx, { ceilingDb = -1, glue: G = {}, makeup: mk = 1.5 } = {}) {
+  if (session && ctx === session.ctx) return session.channel(appId); // a channel on the session's mixer instead
   await addWorklet(ctx, new URL('./limiter.worklet.js', import.meta.url).href);
   const input = new GainNode(ctx);
   const glue = new DynamicsCompressorNode(ctx, { threshold: -28, knee: 10, ratio: 3, attack: 0.02, release: 0.3, ...G });
