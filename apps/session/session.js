@@ -20,7 +20,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
   ];
   // Remembered in this browser's localStorage (no cookies): the session here, and each instrument's own settings.
   const hadSession = localStorage.getItem('session.v1') != null;
-  const DEFAULTS = { tempo: 90, key: 2, scale: 'Pentatonic major', running: false, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] };
+  const DEFAULTS = { tempo: 90, key: 2, scale: 'Pentatonic major', running: false, focus: 0, mix: {}, masterDb: 0, open: [] }; // starts with every instrument unloaded: add the ones you want
   const S = store('session.v1', structuredClone(DEFAULTS));
   S.open = (S.open || []).map((id) => (id === 'lattice' ? 'tines' : id)).filter((id, i, a) => APPS.some((x) => x.id === id) && a.indexOf(id) === i); // Lattice became Tines
   const isOpen = (id) => S.open.includes(id);
