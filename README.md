@@ -9,7 +9,7 @@ apps/session          Several instruments at once: one engine, one clock, one ke
 apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable), with 11 sounds
 apps/coral            Chemical score: Gray-Scott reaction-diffusion read by a scan line as a tone bank
 apps/choir            Kuramoto choir: 96 coupled voices that phase-lock into just intonation
-apps/lattice          Harmonic geometry: a just-intonation Tonnetz; triangles are chords
+apps/tines            Lo-fi electric piano: chord pads in the key, strings to strum, progressions on the bar, tape and dust
 apps/reels            Loop mangler: varispeed tape rings, stutter, scratch, wear, feedback spiral
 apps/undertow         Bass: step grooves on strings; plucked, bowed and analogue voices with drive and growl
 packages/ui           Shared page shell and helpers for the newer instruments

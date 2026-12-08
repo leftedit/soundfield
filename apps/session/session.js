@@ -15,13 +15,13 @@ import { epochNow } from '../../packages/core-audio/session.js';
     { id: 'reels', name: 'Reels', src: '../reels/index.html', col: '255,122,47', about: 'Loops from your phone on spinning tape rings, at the session tempo.' },
     { id: 'coral', name: 'Coral', src: '../coral/index.html', col: '255,111,145', about: 'A slow chemical drone in the session key; its scan line crosses in whole bars.' },
     { id: 'choir', name: 'Choir', src: '../choir/index.html', col: '232,196,106', about: 'A choir of voices that drift into tune on the chords of the session key.' },
-    { id: 'lattice', name: 'Lattice', src: '../lattice/index.html', col: '242,193,78', about: 'Pure-tuned chords to play by hand, rooted on the session key.' },
+    { id: 'tines', name: 'Tines', src: '../tines/index.html', col: '233,164,106', about: 'A warm, worn electric piano: chords of the session key to tap and strum, and progressions on the bar.' },
   ];
   // Remembered in this browser's localStorage (no cookies): the session here, and each instrument's own settings.
   const hadSession = localStorage.getItem('session.v1') != null;
   const DEFAULTS = { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] };
   const S = store('session.v1', structuredClone(DEFAULTS));
-  S.open = (S.open || []).filter((id) => APPS.some((a) => a.id === id));
+  S.open = (S.open || []).map((id) => (id === 'lattice' ? 'tines' : id)).filter((id, i, a) => APPS.some((x) => x.id === id) && a.indexOf(id) === i); // Lattice became Tines
   const isOpen = (id) => S.open.includes(id);
   if (!SCALES[S.scale]) S.scale = 'Pentatonic major';
   for (const a of APPS) S.mix[a.id] = { db: 0, muted: false, solo: false, pan: 0, ...(S.mix[a.id] || {}) };

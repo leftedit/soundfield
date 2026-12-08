@@ -1,4 +1,4 @@
-/* Shared page shell for the newer instruments (Coral, Choir, Lattice): one full-screen canvas,
+/* Shared page shell for the newer instruments (Coral, Choir, Tines and others): one full-screen canvas,
    a slim top bar of round icon buttons, a bottom bar, a settings sheet, the intro card and the FX pad.
    Each page sets its own colours: --bg --bg2 --ink --dim --acc --on-acc. */
 :root{color-scheme:dark;--line:rgba(255,255,255,.14);--fx-bg:color-mix(in srgb,var(--bg) 55%,transparent);--fx-grid:rgba(255,255,255,.07);--fx-edge:rgba(255,255,255,.25);--fx-chip:color-mix(in srgb,var(--bg) 85%,transparent)}
