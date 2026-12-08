@@ -14,9 +14,10 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
 // and every grain that drops and lands plays again. Tree trunks let sand through; their leaves catch it.
 {
   const TAU = Math.PI * 2;
-  const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true });
+  const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true, voice: 'harp' });
+  if (!S.v3) { S.rain = 0.8; S.v3 = 1; S.save(); } // the rain now starts slow
   const SL = [
-    { id: 'rain', label: 'Rain', min: 0.3, max: 24, def: 3, log: true, fmt: (v) => v.toFixed(v < 1 ? 1 : 0) + '/s' },
+    { id: 'rain', label: 'Rain', min: 0.2, max: 24, def: 0.8, log: true, fmt: (v) => v.toFixed(v < 1 ? 1 : 0) + '/s' },
     { id: 'turn', label: 'Turn', min: 0, max: 1, def: 0.2, fmt: (v) => (v * 2).toFixed(2) + ' rpm' },
     { id: 'storms', label: 'Storms', min: 0, max: 1, def: 0.2 },
     { id: 'sand', label: 'Sand', min: 400, max: 6000, def: 2600, log: true, fmt: (v) => Math.round(v / 100) * 100 + '' },
@@ -41,13 +42,19 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   const syncRain = () => $('#rainBtn').setAttribute('aria-pressed', String(!!S.rainOn));
   $('#rainBtn').addEventListener('click', () => { S.rainOn = !S.rainOn; S.save(); syncRain(); }); syncRain();
   $('#boltBtn').addEventListener('click', () => lightning());
-  $('#newWorld').addEventListener('click', () => { S.seed = (Math.random() * 1e9) | 0; S.save(); build(); });
+  const newWorld = () => { S.seed = (Math.random() * 1e9) | 0; S.save(); build(); };
+  $('#newWorld').addEventListener('click', newWorld);
+  // what the grains sound like
+  const VOICES = { synth: 0, harp: 1, wood: 2, felt: 3, breath: 4 };
+  if (!(S.voice in VOICES)) S.voice = 'harp';
+  $('#voice').value = S.voice;
+  $('#voice').addEventListener('change', (e) => { S.voice = e.target.value; S.save(); apply(); });
 
   // ---------- notes: an arpeggio up and down the chord of whichever part of the world is at the bottom ----------
-  let notes = [], len = 5, arpI = 0;
+  let notes = [], len = 5;
   function tune() { const sc = SCALES[S.scale]; len = (sc.semis || sc.ratios).length; notes = scaleNotes(S.key, S.oct - 1, S.scale, len * 5 + 1).map((n) => n.freq); }
   tune();
-  function apply() { if (!node) return; node.port.postMessage({ type: 'p', p: { level: S.volume, bright: S.bright, decay: S.ring, echo: S.echo, delayT: 0.75 * 60 / bpm } }); chain.setSpace(S.space); }
+  function apply() { if (!node) return; node.port.postMessage({ type: 'p', p: { level: S.volume, bright: S.bright, decay: S.ring, echo: S.echo, delayT: 0.75 * 60 / bpm, voice: VOICES[S.voice] } }); chain.setSpace(S.space); }
 
   // ---------- the world ----------
   const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -187,17 +194,25 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   // Every grain plays once each time it lands or comes to rest: no thinning. kind: 1 rain from the cloud,
   // 0 a grain that fell off a ledge or was thrown, 2 a grain that slid down a slope and stopped.
   const ripples = [], pending = [];
-  let landed = 0; // grains that have played (for tests)
+  let landed = 0, frameNotes = 0, density = 0; // grains that have played; notes a second, smoothed
+  const arpStep = () => { // in eighth notes: the session's beat, or this page's own clock at its tempo
+    const b = session?.linked && session.clock?.running ? session.beatNow() : performance.now() / 1000 * bpm / 60;
+    return Math.floor(b * 2);
+  };
   function land(x, y, speed, kind) {
     if (!node || !playing) return;
     // the chord: of whichever part of the world is at the bottom of the screen now
     const [bx, by] = toWorld(0, 1), region = Math.floor(((Math.atan2(by, bx) / TAU) % 1 + 1) % 1 * NB), root = degMap[region] ?? 0;
+    // The arpeggio moves on with the beat (eighth notes), not with each grain: every grain plays the note
+    // of the moment, so a pouring dune is a soft roll on one note that steps through the chord in time.
     const ARP = [0, 2, 4, 7, 9, 11, 9, 7, 4, 2]; // scale steps: up two octaves of the chord, and back
-    const st = ARP[arpI++ % ARP.length], idx = root + (st < 7 ? st : st - 7 + len);
-    const vel = kind === 2 ? 0.22 + Math.random() * 0.08 : clamp(Math.pow(speed / 1.6, 0.8), 0.15, 1) * (kind ? 1 : 0.7);
+    const st = ARP[arpStep() % ARP.length], idx = root + (st < 7 ? st : st - 7 + len);
+    // the busier it is, the softer and darker each grain; slid grains softer still
+    const busy = 1 / Math.sqrt(1 + density / 8), tone = 1 / (1 + density / 20) * (kind === 2 ? 0.55 : 1);
+    const vel = (kind === 2 ? 0.2 + Math.random() * 0.08 : clamp(Math.pow(speed / 1.6, 0.8), 0.15, 1) * (kind ? 1 : 0.7)) * busy;
     const [sx] = toScreen(x, y);
-    landed++;
-    pending.push(notes[clamp(idx, 0, notes.length - 1)], vel, clamp(sx * 0.8, -0.85, 0.85));
+    landed++; frameNotes++;
+    pending.push(notes[clamp(idx, 0, notes.length - 1)], vel, clamp(sx * 0.8, -0.85, 0.85), tone);
     if (kind !== 2 || Math.random() < 0.2) { ripples.push({ x, y, t: 0, v: vel }); if (ripples.length > 40) ripples.shift(); }
   }
 
@@ -266,6 +281,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey) return;
     if (e.key === 'l' || e.key === 'L') lightning();
     else if (e.key === 'r' || e.key === 'R') hitCloud(null);
+    else if (e.key === 'n' || e.key === 'N') newWorld();
   });
   function hitCloud(p, e) {
     storm = Math.min(3, storm + 0.7); cloudPulse = Math.max(cloudPulse, 0.5);
@@ -350,6 +366,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
       const k = (Math.random() * G * G) | 0; if (!sand[k]) continue;
       if (tries > 2500 || (taken(k - 1) && taken(k + 1) && taken(k - G) && taken(k + G))) { sand[k] = 0; mv[k] = 0; grains--; over--; }
     }
+    density += (frameNotes / Math.max(dt, 1e-3) - density) * Math.min(1, dt * 3); frameNotes = 0;
     if (pending.length) { node?.port.postMessage({ type: 'ns', l: pending.slice(), span: dt }); pending.length = 0; }
     draw(dt);
     requestAnimationFrame(frame);

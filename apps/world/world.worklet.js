@@ -1,65 +1,138 @@
-// Fractal World: a light synth that the sand plays, one note for every grain that lands or comes to rest.
-// Each note is a soft FM pluck: a sine whose brightness (the FM index) falls away quickly, with a slightly
-// detuned twin on the other side, so each grain is a small clean blip of light. The page sends a frame's
-// grains together; they are spread evenly across the frame, so a pouring dune is a stream, not a chord.
+// Fractal World: the sound of the sand. One note for every grain that lands or comes to rest, in one of
+// five sounds (P.voice):
+//   0 synth   a soft FM pluck: a sine that starts a little bright and settles pure, with a detuned twin
+//   1 harp    a plucked string (Karplus-Strong): a burst of soft noise circulating in a delay line one
+//             period long, losing its highs each time round, so it rings warm and darkens as it fades
+//   2 wood    a soft mallet on a wooden bar: the bar's own partials (1 : 3.9 : 9.2), the high ones short
+//   3 felt    a felt-hammered piano string: soft harmonics (slightly stretched), the top ones dying first
+//   4 breath  a puff of breath through a reed: noise through a narrow resonance at the note, a slow swell
+// Each note also has a `tone` (0…1) from the page: busier moments are darker. The page sends a frame's
+// grains together; they're spread evenly across the frame, so a pouring dune is a stream, not a chord.
 // Then a ping-pong echo on the beat (a dotted eighth) and a gentle soft clip.
 const TAU = Math.PI * 2;
-const MAXV = 32;
+const MAXV = 32, KSN = 4096, KSM = KSN - 1;
+const GAIN = [0.32, 0.39, 0.53, 0.46, 1.5]; // per sound, so they sit at about the same loudness
 
 class World extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.v = Array.from({ length: MAXV }, () => ({ dead: true }));
-    this.P = { level: 0.8, bright: 0.5, decay: 0.5, echo: 0.35, delayT: 0.5 };
+    this.v = Array.from({ length: MAXV }, () => ({ dead: true, buf: new Float32Array(KSN), x: new Float32Array(6), y: new Float32Array(6), c: new Float32Array(6), s: new Float32Array(6), e: new Float32Array(6), kd: new Float32Array(6), pa: new Float32Array(6) }));
+    this.P = { level: 0.8, bright: 0.5, decay: 0.5, echo: 0.35, delayT: 0.5, voice: 1 };
     this.DL = 1 << 17; this.dL = new Float32Array(this.DL); this.dR = new Float32Array(this.DL); this.dw = 0;
     this.dT = 0.5 * sampleRate; this.fbL = 0; this.fbR = 0;
-    this.q = []; // [sample to start at, f, vel, pan]
-    this.clock = 0;
+    this.q = []; this.clock = 0; // grains waiting to sound: [sample, f, vel, pan, tone]
     this.port.onmessage = (e) => {
       const m = e.data;
-      if (m.type === 'n') this.note(m);
-      else if (m.type === 'ns') { // a frame's worth of grains
-        const l = m.l, c = l.length / 3, span = Math.min(0.05, m.span || 0.016) * sampleRate;
-        for (let i = 0; i < c; i++) this.q.push([this.clock + (i + Math.random() * 0.5) * span / c, l[i * 3], l[i * 3 + 1], l[i * 3 + 2]]);
-      }
-      else if (m.type === 'p') Object.assign(this.P, m.p);
+      if (m.type === 'ns') {
+        const l = m.l, c = l.length / 4, span = Math.min(0.05, m.span || 0.016) * sampleRate;
+        for (let i = 0; i < c; i++) this.q.push([this.clock + (i + Math.random() * 0.5) * span / c, l[i * 4], l[i * 4 + 1], l[i * 4 + 2], l[i * 4 + 3]]);
+      } else if (m.type === 'p') Object.assign(this.P, m.p);
     };
   }
-  note(m) {
+  note(f, vel, pan, tone) {
     let v = this.v.find((x) => x.dead);
-    if (!v) { let q = Infinity; for (const x of this.v) if (x.e * x.g < q) { q = x.e * x.g; v = x; } } // the quietest gives way
-    const sr = sampleRate, vel = Math.min(1, m.vel ?? 0.6);
-    Object.assign(v, { dead: false, t: 0, pan: m.pan ?? 0, f: m.f, vel, e: 1, p1: 0, p2: 0, pm: 0 });
-    v.kd = Math.exp(-1 / ((0.22 + this.P.decay * 1.3) * Math.pow(400 / Math.max(100, m.f), 0.25) * sr));
-    v.ki = Math.exp(-1 / (0.07 * sr));
-    v.I = (0.4 + 2.2 * this.P.bright) * (0.5 + 0.5 * vel); v.ie = 1;
-    v.g = 0.3 * (0.25 + 0.75 * vel);
+    if (!v) { let q = Infinity; for (const x of this.v) if (x.lvl * x.g < q) { q = x.lvl * x.g; v = x; } } // the quietest gives way
+    const sr = sampleRate, P = this.P, k = P.voice | 0, br = (0.3 + 0.7 * P.bright) * tone, ring = P.decay;
+    Object.assign(v, { dead: false, k, t: 0, pan, f, lvl: 1, g: GAIN[k] * (0.2 + 0.8 * vel) });
+    const sinPartials = (ratios, amps, taus, att) => {
+      v.np = 0;
+      for (let i = 0; i < ratios.length; i++) {
+        const fi = f * ratios[i]; if (fi > sr * 0.42 || amps[i] < 0.004) continue;
+        const n = v.np++, w = TAU * fi / sr;
+        v.c[n] = Math.cos(w); v.s[n] = Math.sin(w); v.x[n] = 1; v.y[n] = 0; v.e[n] = 1; v.pa[n] = amps[i];
+        v.kd[n] = Math.exp(-1 / (taus[i] * sr));
+      }
+      v.att = Math.max(1, att * sr); v.ld = v.kd[0];
+    };
+    const lowLong = Math.pow(300 / Math.max(60, f), 0.3); // low notes ring longer
+    if (k === 0) { // synth
+      v.p1 = 0; v.p2 = 0; v.pm = 0; v.e1 = 1; v.ie = 1;
+      v.kd1 = Math.exp(-1 / ((0.22 + ring * 1.3) * lowLong * sr)); v.ki = Math.exp(-1 / (0.06 * sr));
+      v.I = (0.2 + 1.6 * br) * (0.5 + 0.5 * vel); v.att = 0.006 * sr; v.ld = v.kd1;
+    } else if (k === 1) { // harp: fill one period of the string with soft noise, then let it circulate
+      const lc = 0.5 - 0.32 * br; // loop filter: more averaging is darker (and adds lc samples of delay)
+      const D = sr / f - lc, L = Math.min(KSN - 2, Math.ceil(D) + 2), kl = 0.05 + 0.5 * br * (0.4 + 0.6 * vel);
+      let lp = 0, m = 0, ss = 0; const b = v.buf;
+      for (let i = 0; i < L; i++) { lp += (Math.random() * 2 - 1 - lp) * kl; b[i] = lp; m += lp; }
+      m /= L; for (let i = 0; i < L; i++) { b[i] -= m; ss += b[i] * b[i]; }
+      const nrm = 1 / Math.sqrt(ss / L + 1e-9); for (let i = 0; i < L; i++) b[i] *= nrm;
+      for (let i = L; i < KSN; i++) b[i] = 0;
+      const tau = (0.5 + 2.6 * ring) * lowLong;
+      v.D = D; v.lc = lc; v.w = L; v.rho = Math.exp(-1 / (tau * f)); v.ld = Math.exp(-1 / (tau * sr)); v.att = 0.0025 * sr; v.life = tau * 7 * sr;
+    } else if (k === 2) { // wood
+      const hi = 0.15 + 0.85 * br;
+      sinPartials([1, 3.93, 9.24], [1, 0.32 * hi, 0.12 * hi * hi], [(0.18 + 0.7 * ring) * lowLong, 0.07, 0.025], 0.0015);
+    } else if (k === 3) { // felt piano
+      const fall = 1.5 - 1.1 * br, base = (0.5 + 2.4 * ring) * lowLong, B = 0.0003, r = [], a = [], t = [];
+      for (let n = 1; n <= 6; n++) { r.push(n * Math.sqrt(1 + B * n * n)); a.push(Math.pow(n, -1.1) * Math.exp(-(n - 1) * fall)); t.push(base / Math.pow(n, 0.8)); }
+      sinPartials(r, a, t, 0.007);
+    } else { // breath
+      v.lo = 0; v.bp = 0; v.ph = 0; v.e1 = 0; v.qq = 1 / (14 + 16 * (1 - br));
+      v.F = 2 * Math.sin(Math.PI * Math.min(0.24, f / sr));
+      v.att = (0.03 + 0.03 * (1 - vel)) * sr; v.kd1 = Math.exp(-1 / ((0.18 + 0.7 * ring) * sr)); v.ld = v.kd1;
+    }
   }
   process(_i, outputs) {
     const L = outputs[0][0], R = outputs[0][1] || L, n = L.length, sr = sampleRate, P = this.P;
     L.fill(0); if (R !== L) R.fill(0);
-    if (this.q.length) { // grains due in this block (to the block: under 3 ms)
+    if (this.q.length) { // grains due in this block
       const end = this.clock + n; let w = 0;
-      for (const g of this.q) { if (g[0] < end) this.note({ f: g[1], vel: g[2], pan: g[3] }); else this.q[w++] = g; }
+      for (const g of this.q) { if (g[0] < end) this.note(g[1], g[2], g[3], g[4]); else this.q[w++] = g; }
       this.q.length = w;
     }
     this.clock += n;
-    let active = 0; for (const v of this.v) if (!v.dead) active += v.e;
+    let active = 0; for (const v of this.v) if (!v.dead) active += v.lvl;
     const norm = P.level / Math.sqrt(1 + active * 0.3);
     for (const v of this.v) {
       if (v.dead) continue;
-      const pl = Math.cos((v.pan + 1) * Math.PI / 4), pr = Math.sin((v.pan + 1) * Math.PI / 4);
-      const i1 = v.f / sr, i2 = v.f * 1.0042 / sr, g = v.g * norm, kd = v.kd, ki = v.ki, I = v.I;
-      let p1 = v.p1, p2 = v.p2, pm = v.pm, e = v.e, ie = v.ie, t = v.t;
-      for (let j = 0; j < n; j++) {
-        p1 += i1; if (p1 >= 1) p1 -= 1; p2 += i2; if (p2 >= 1) p2 -= 1; pm += i1; if (pm >= 1) pm -= 1;
-        e *= kd; ie *= ki; t++;
-        const a = t < 160 ? t / 160 : 1, idx = I * (0.08 + 0.92 * ie), m = Math.sin(TAU * pm) * idx;
-        const s1 = Math.sin(TAU * p1 + m) * e * a * g, s2 = Math.sin(TAU * p2 + m * 0.6) * e * a * g * 0.55;
-        L[j] += s1 * pl + s2 * pr; R[j] += s1 * pr + s2 * pl;
+      const pl = Math.cos((v.pan + 1) * Math.PI / 4), pr = Math.sin((v.pan + 1) * Math.PI / 4), g = v.g * norm, att = v.att;
+      let t = v.t;
+      if (v.k === 0) {
+        const i1 = v.f / sr, i2 = v.f * 1.0042 / sr, kd = v.kd1, ki = v.ki, I = v.I;
+        let p1 = v.p1, p2 = v.p2, pm = v.pm, e = v.e1, ie = v.ie;
+        for (let j = 0; j < n; j++) {
+          p1 += i1; if (p1 >= 1) p1 -= 1; p2 += i2; if (p2 >= 1) p2 -= 1; pm += i1; if (pm >= 1) pm -= 1;
+          e *= kd; ie *= ki; t++;
+          const a = t < att ? t / att : 1, m = Math.sin(TAU * pm) * I * (0.05 + 0.95 * ie);
+          const s1 = Math.sin(TAU * p1 + m) * e * a * g, s2 = Math.sin(TAU * p2 + m * 0.6) * e * a * g * 0.55;
+          L[j] += s1 * pl + s2 * pr; R[j] += s1 * pr + s2 * pl;
+        }
+        Object.assign(v, { p1, p2, pm, e1: e, ie }); v.lvl = e; if (e < 1e-4) v.dead = true;
+      } else if (v.k === 1) {
+        const b = v.buf, D = v.D, lc = v.lc, rho = v.rho; let w = v.w;
+        for (let j = 0; j < n; j++) {
+          let rp = w - D; const i0 = Math.floor(rp), fr = rp - i0;
+          const a0 = b[i0 & KSM], a1 = b[(i0 + 1) & KSM], am = b[(i0 - 1) & KSM];
+          const ya = a0 + (a1 - a0) * fr, yb = am + (a0 - am) * fr; // at D and at D + 1
+          const y = rho * ((1 - lc) * ya + lc * yb);
+          b[w & KSM] = y; w++; t++;
+          const o = y * (t < att ? t / att : 1) * g; L[j] += o * pl; R[j] += o * pr;
+        }
+        v.w = w; v.lvl *= Math.pow(v.ld, n);
+        if (t > v.life || v.lvl < 1e-3) v.dead = true;
+      } else if (v.k === 4) {
+        const F = v.F, qq = v.qq, kd = v.kd1, inc = v.f / sr; let lo = v.lo, bp = v.bp, ph = v.ph, e = v.e1;
+        for (let j = 0; j < n; j++) {
+          const wn = Math.random() * 2 - 1;
+          lo += F * bp; const hp = wn - lo - qq * bp; bp += F * hp;
+          ph += inc; if (ph >= 1) ph -= 1;
+          t++; if (t < att) e = t / att; else e *= kd;
+          const o = (bp * qq * 3.2 + Math.sin(TAU * ph) * 0.3) * e * g; L[j] += o * pl; R[j] += o * pr;
+        }
+        Object.assign(v, { lo, bp, ph, e1: e }); v.lvl = e; if (t > att && e < 1e-4) v.dead = true;
+      } else { // wood, felt: decaying partials (rotating phasors)
+        let top = 0;
+        for (let i = 0; i < v.np; i++) {
+          let x = v.x[i], y = v.y[i], e = v.e[i], tt = t; const c = v.c[i], s = v.s[i], kd = v.kd[i], a = v.pa[i] * g;
+          for (let j = 0; j < n; j++) {
+            const nx = x * c - y * s; y = x * s + y * c; x = nx; e *= kd;
+            const o = y * e * (tt < att ? tt / att : 1) * a; tt++; L[j] += o * pl; R[j] += o * pr;
+          }
+          const m = 1 / Math.hypot(x, y); v.x[i] = x * m; v.y[i] = y * m; v.e[i] = e; if (e > top) top = e;
+        }
+        t += n; v.lvl = v.e[0]; if (top < 1e-4 || !v.np) v.dead = true;
       }
-      Object.assign(v, { p1, p2, pm, e, ie, t });
-      if (e < 1e-4) v.dead = true;
+      v.t = t;
     }
     // ping-pong echo on the beat
     const DM = this.DL - 1, wet = P.echo * 0.55, fb = 0.3 + P.echo * 0.25, kT = 1 - Math.exp(-1 / (0.2 * sr));
