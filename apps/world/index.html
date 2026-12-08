@@ -27,7 +27,7 @@
 </div>
 <section id="fx"></section>
 <div class="dock">
-  <select id="voice" aria-label="Sound"><option value="grain">Grain</option><option value="crystal">Crystal drop</option><option value="harp">Harp</option><option value="wood">Wood</option><option value="felt">Felt piano</option><option value="breath">Breath</option><option value="synth">Synth</option></select>
+  <select id="voice" aria-label="Sound"></select>
   <button id="rainBtn" type="button" aria-pressed="true" title="The cloud rains sand on its own; off, only when you tap it">Rain</button>
   <button id="boltBtn" type="button" title="Lightning (or tap the cloud hard, or three times quickly; L on a keyboard)">Lightning</button>
 </div>
@@ -38,6 +38,7 @@
     <select id="scale" aria-label="Scale"></select>
     <select id="oct" aria-label="Octave"><option value="1">Low</option><option value="2">Mid</option><option value="3">High</option></select>
   </div>
+  <div class="row"><label for="voice2">Sound</label><select id="voice2" style="grid-column:span 2"></select></div>
   <div id="sliders"></div>
   <p class="hint"><button id="newWorld" type="button" title="Grow a new landscape (N on a keyboard)">New world</button> grows a different landscape, empty again.</p>
   <p class="hint">The world starts empty; all its sand comes from the cloud. Grains fall from it straight down the screen whichever way the world is turned. Every grain plays one note of an arpeggio, once each time it moves: when it lands, or when it stops after sliding down a slope. The arpeggio runs up and down the chord of whichever part of the world is at the bottom, so the harmony changes slowly as the world turns. The sand piles up, slides and pours over ledges like sand, and grains that drop and land play again.</p>

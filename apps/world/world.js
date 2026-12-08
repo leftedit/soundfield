@@ -14,9 +14,9 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
 {
   const TAU = Math.PI * 2;
   const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true, voice: 'grain' });
-  if (!S.v3) { S.rain = 0.8; S.v3 = 1; S.save(); } // the rain now starts slow
+  if (!S.v6) { S.rain = 0.3; S.v3 = S.v6 = 1; S.save(); } // the rain starts low: 0.3 grains a second
   const SL = [
-    { id: 'rain', label: 'Rain', min: 0.2, max: 24, def: 0.8, log: true, fmt: (v) => v.toFixed(v < 1 ? 1 : 0) + '/s' },
+    { id: 'rain', label: 'Rain', min: 0.1, max: 24, def: 0.3, log: true, fmt: (v) => v.toFixed(v < 1 ? 1 : 0) + '/s' },
     { id: 'turn', label: 'Turn', min: 0, max: 1, def: 0.2, fmt: (v) => (v * 2).toFixed(2) + ' rpm' },
     { id: 'storms', label: 'Storms', min: 0, max: 1, def: 0.2 },
     { id: 'sand', label: 'Sand', min: 400, max: 6000, def: 2600, log: true, fmt: (v) => Math.round(v / 100) * 100 + '' },
@@ -45,11 +45,17 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   $('#newWorld').addEventListener('click', newWorld);
   // what the grains sound like
   const VOICES = { synth: 0, harp: 1, wood: 2, felt: 3, breath: 4, crystal: 5, grain: 6 };
+  const VOICE_NAMES = [['grain', 'Grain'], ['crystal', 'Crystal drop'], ['harp', 'Harp'], ['wood', 'Wood'], ['felt', 'Felt piano'], ['breath', 'Breath'], ['synth', 'Synth']];
+  // the list is built here, so it always matches the sounds this code has (in the bar and in Settings)
+  const voiceSel = [$('#voice'), $('#voice2')].filter(Boolean);
+  for (const el of voiceSel) el.innerHTML = VOICE_NAMES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
   if (!S.v4) { S.voice = 'crystal'; S.v4 = 1; S.save(); } // the crystal drop is the sound now
   if (!S.v5) { S.voice = 'grain'; S.v5 = 1; S.save(); } // try the new sound first
   if (!(S.voice in VOICES)) S.voice = 'grain';
-  $('#voice').value = S.voice;
-  $('#voice').addEventListener('change', (e) => { S.voice = e.target.value; S.save(); apply(); });
+  for (const el of voiceSel) {
+    el.value = S.voice;
+    el.addEventListener('change', (e) => { S.voice = e.target.value; S.save(); for (const o of voiceSel) o.value = S.voice; apply(); });
+  }
 
   // ---------- notes: an arpeggio up and down the chord of whichever part of the world is at the bottom ----------
   let notes = [], len = 5;
