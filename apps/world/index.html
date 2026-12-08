@@ -3,30 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0c1412">
+<meta name="theme-color" content="#020604">
 <title>Fractal World</title>
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../../packages/ui/shell.css">
 <style>
-/* VOICE: small, patient, wet; a world in a jar.
-   IDEA: a round terrarium of fractal mountains, trees and crystals; a cloud in the middle rains on it,
-   and everything the rain touches sounds. The world turns and the water sloshes.
-   COLOUR: deep moss and slate, rain blue, a mint accent, lavender crystal. */
-:root{--bg:#0c1412;--bg2:#14201d;--ink:#e6f0ea;--dim:#92a69e;--acc:#7fd6b0;--on-acc:#08241a}
+/* VOICE: small, patient, precise; a world in a jar, drawn in wire.
+   IDEA: a round terrarium of fractal mountains and wiry trees; a cloud in the middle rains grains of sand,
+   and each grain that lands plays the next note of an arpeggio. The world turns and the sand slides.
+   COLOUR: black, and phosphor green lines and pixels. */
+:root{--bg:#020604;--bg2:#06140b;--ink:#c4ffd4;--dim:#5fa877;--acc:#4dff88;--on-acc:#01200b;--line:rgba(77,255,136,.28)}
 .dock #newWorld{margin-left:auto}
 </style>
 </head>
 <body>
-<canvas id="stage" aria-label="A round world: tap the cloud in the middle for rain, tap it hard or three times quickly for lightning; drag round the world to turn it"></canvas>
+<canvas id="stage" aria-label="A round world: tap the cloud in the middle for sand, tap it hard or three times quickly for lightning; drag round the world to turn it"></canvas>
 <div class="bar">
-  <div class="name">Fractal World <small>rain in a jar v1.0</small></div>
+  <div class="name">Fractal World <small>sand in a jar v2.0</small></div>
   <div class="btns"><button id="mute" type="button" aria-pressed="false" disabled></button><span class="sep"></span><button id="fxBtn" type="button" aria-controls="fx"></button><button id="tune" type="button" aria-controls="sheet"></button></div>
 </div>
 <section id="fx"></section>
 <div class="dock">
-  <button id="rainBtn" type="button" aria-pressed="true" title="The cloud rains on its own; off, it rains only when you tap it">Rain</button>
+  <button id="rainBtn" type="button" aria-pressed="true" title="The cloud rains sand on its own; off, only when you tap it">Rain</button>
   <button id="boltBtn" type="button" title="Lightning (or tap the cloud hard, or three times quickly; L on a keyboard)">Lightning</button>
   <button id="newWorld" type="button" title="Grow a new landscape">New world</button>
 </div>
@@ -38,15 +38,15 @@
     <select id="oct" aria-label="Octave"><option value="1">Low</option><option value="2">Mid</option><option value="3">High</option></select>
   </div>
   <div id="sliders"></div>
-  <p class="hint">Rain falls from the cloud down the screen and sounds whatever it lands on: the stone of the mountains rings low, the trees tink, the crystals chime like glass, and drops landing in water bloop. Each part of the world has its own note in the key, so as the world turns, the rain plays a different tune.</p>
-  <p class="hint">Tap the cloud for a burst of rain. Tap it hard (a firm thumb) or three times quickly for lightning; it also strikes now and then on its own (Storms). Drag round the world to turn it faster, or flick it and let it spin; spin it hard and the water is flung to the rim, then sloshes back.</p>
-  <p class="hint">Rain is how often the cloud rains on its own. Turn is how fast the world turns by itself. Water is how much water the world holds before it starts to evaporate. Ring is how long things sound. In a Session the cloud holds its rain while paused.</p>
+  <p class="hint">Grains of sand fall from the cloud, straight down the screen whichever way the world is turned. Each grain that lands plays the next note of an arpeggio: up and down the chord of whichever part of the world is at the bottom, so the harmony changes slowly as the world turns. The sand piles up, slides and pours over ledges like sand, and grains that drop and land play again. Tree trunks let sand through; their leaves catch it.</p>
+  <p class="hint">Tap the cloud for a burst of rain. Tap it hard (a firm thumb) or three times quickly for lightning; it also strikes now and then on its own (Storms). Drag round the world to turn it faster, or flick it and let it spin; turn it over and the dunes pour down the other way. Lightning throws up the sand where it strikes.</p>
+  <p class="hint">Rain is how often the cloud rains on its own. Turn is how fast the world turns by itself. Sand is how much the world holds (past that, grains buried deep in the piles disappear). Ring is how long each note sounds, Brightness how bright it starts. Echo repeats each note on the beat (a dotted eighth; in a Session, at the session tempo). In a Session the cloud holds its rain while paused.</p>
   <p class="hint">Keys: L lightning, R rain. <a href="../../index.html">All tools</a></p>
 </section>
 <div id="intro"><div class="card">
   <h1>Fractal World</h1>
-  <p>A little round world of fractal mountains, trees and crystals. A cloud in the middle rains, and everything the rain touches sounds.</p>
-  <ul><li>Tap the cloud for rain; hit it hard for lightning.</li><li>Drag the world round to turn it; the water sloshes.</li><li>New world grows another landscape.</li></ul>
+  <p>A little round world in green wire. A cloud in the middle rains grains of sand, and each grain that lands plays the next note.</p>
+  <ul><li>Tap the cloud for rain; hit it hard for lightning.</li><li>Drag the world round to turn it; the sand pours.</li><li>New world grows another landscape.</li></ul>
   <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
 </div></div>
 <script type="module" src="./world.js"></script>

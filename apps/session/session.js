@@ -16,7 +16,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
     { id: 'coral', name: 'Coral', src: '../coral/index.html', col: '255,111,145', about: 'A slow chemical drone in the session key; its scan line crosses in whole bars.' },
     { id: 'choir', name: 'Choir', src: '../choir/index.html', col: '232,196,106', about: 'A choir of voices that drift into tune on the chords of the session key.' },
     { id: 'tines', name: 'Tines', src: '../tines/index.html', col: '233,164,106', about: 'A warm, worn electric piano: chords of the session key to tap and strum, and progressions on the bar.' },
-    { id: 'world', name: 'Fractal World', src: '../world/index.html', col: '127,214,176', about: 'A little round world that rains: every drop plays the session key on stone, wood, crystal or water.' },
+    { id: 'world', name: 'Fractal World', src: '../world/index.html', col: '77,255,136', about: 'A little round world in green wire that rains sand: each grain that lands plays the next note of an arpeggio in the session key.' },
   ];
   // Remembered in this browser's localStorage (no cookies): the session here, and each instrument's own settings.
   const hadSession = localStorage.getItem('session.v1') != null;
