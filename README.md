@@ -5,11 +5,12 @@ Browser touch instruments, Android-first. Plain ES modules, no build step.
 ```
 packages/core-audio   AudioContext setup, worklet loading, reverb IR, wake lock, scales
 packages/gesture      Pointer Events → per-finger features (position, velocity, contact size, pressure)
-apps/session          Several instruments at once: one engine, one clock, one key, one transport for all seven instruments (open only the ones you use; their own windows follow it too)
+apps/session          Several instruments at once: one engine, one clock, one key, one transport for all eight instruments (open only the ones you use; their own windows follow it too)
 apps/drift            Ambient instrument: scanned synthesis (mass-spring loop read as a wavetable), with 11 sounds
 apps/coral            Chemical score: Gray-Scott reaction-diffusion read by a scan line as a tone bank
 apps/choir            Kuramoto choir: 96 coupled voices that phase-lock into just intonation
 apps/tines            Lo-fi electric piano: chord pads in the key, strings to strum, progressions on the bar, tape and dust
+apps/world            Fractal World: a turning terrarium of fractal terrain; rain from a central cloud sounds what it hits, water sloshes
 apps/reels            Loop mangler: varispeed tape rings, stutter, scratch, wear, feedback spiral
 apps/undertow         Bass: step grooves on strings; plucked, bowed and analogue voices with drive and growl
 packages/ui           Shared page shell and helpers for the newer instruments

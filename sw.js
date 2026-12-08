@@ -1,5 +1,5 @@
 // Offline support: pre-caches the app shell; serves network-first so updates show immediately.
-const CACHE = 'soundfield-v0.41';
+const CACHE = 'soundfield-v0.42';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon.svg',
   './packages/core-audio/engine.js', './packages/core-audio/scales.js', './packages/gesture/gesture.js',
@@ -9,6 +9,7 @@ const FILES = [
   './apps/coral/index.html', './apps/coral/coral.js', './apps/coral/coral.worklet.js', './apps/coral/rd.js',
   './apps/choir/index.html', './apps/choir/choir.js', './apps/choir/choir.worklet.js',
   './apps/tines/index.html', './apps/tines/tines.js', './apps/tines/tines.worklet.js',
+  './apps/world/index.html', './apps/world/world.js', './apps/world/world.worklet.js',
   './apps/session/index.html', './apps/session/icon.svg', './apps/session/session.js', './packages/core-audio/session.js', './packages/core-audio/session-close.worklet.js',
   './apps/undertow/index.html', './apps/undertow/undertow.js', './apps/undertow/undertow.worklet.js', './apps/undertow/sounds.js',
   './apps/reels/index.html', './apps/reels/reels.js', './apps/reels/reels.worklet.js',
