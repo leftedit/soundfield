@@ -6,12 +6,14 @@
 //   2 wood    a soft mallet on a wooden bar: the bar's own partials (1 : 3.9 : 9.2), the high ones short
 //   3 felt    a felt-hammered piano string: soft harmonics (slightly stretched), the top ones dying first
 //   4 breath  a puff of breath through a reed: noise through a narrow resonance at the note, a slow swell
+//   5 crystal a very light drop on glass: a pure tone two octaves up that slides into pitch in a few ms
+//             (the way a drop's ring rises as it lands), with a glassy tick that's gone in 20 ms
 // Each note also has a `tone` (0…1) from the page: busier moments are darker. The page sends a frame's
 // grains together; they're spread evenly across the frame, so a pouring dune is a stream, not a chord.
 // Then a ping-pong echo on the beat (a dotted eighth) and a gentle soft clip.
 const TAU = Math.PI * 2;
 const MAXV = 32, KSN = 4096, KSM = KSN - 1;
-const GAIN = [0.32, 0.39, 0.53, 0.46, 1.5]; // per sound, so they sit at about the same loudness
+const GAIN = [0.32, 0.39, 0.53, 0.46, 1.5, 0.42]; // per sound, so they sit at about the same loudness
 
 class World extends AudioWorkletProcessor {
   constructor() {
@@ -66,6 +68,10 @@ class World extends AudioWorkletProcessor {
       const fall = 1.5 - 1.1 * br, base = (0.5 + 2.4 * ring) * lowLong, B = 0.0003, r = [], a = [], t = [];
       for (let n = 1; n <= 6; n++) { r.push(n * Math.sqrt(1 + B * n * n)); a.push(Math.pow(n, -1.1) * Math.exp(-(n - 1) * fall)); t.push(base / Math.pow(n, 0.8)); }
       sinPartials(r, a, t, 0.007);
+    } else if (k === 5) { // crystal drop
+      v.f = f * 4; v.ph = 0; v.pt = 0; v.e1 = 1; v.et = 1;
+      v.kd1 = Math.exp(-1 / ((0.12 + 0.55 * ring) * Math.pow(800 / Math.min(4000, v.f), 0.35) * sr));
+      v.kt = Math.exp(-1 / (0.02 * sr)); v.ta = 0.12 + 0.35 * br; v.att = 0.0007 * sr; v.ld = v.kd1;
     } else { // breath
       v.lo = 0; v.bp = 0; v.ph = 0; v.e1 = 0; v.qq = 1 / (14 + 16 * (1 - br));
       v.F = 2 * Math.sin(Math.PI * Math.min(0.24, f / sr));
@@ -110,6 +116,17 @@ class World extends AudioWorkletProcessor {
         }
         v.w = w; v.lvl *= Math.pow(v.ld, n);
         if (t > v.life || v.lvl < 1e-3) v.dead = true;
+      } else if (v.k === 5) {
+        const f0 = v.f, kd = v.kd1, kt = v.kt, ta = v.ta, kg = Math.exp(-1 / (0.006 * sr)); let ph = v.ph, pt = v.pt, e = v.e1, et = v.et, gl = v.gl ?? 1;
+        if (t === 0) gl = 1;
+        for (let j = 0; j < n; j++) {
+          gl *= kg; ph += f0 * (1 - 0.035 * gl) / sr; if (ph >= 1) ph -= 1; // slides up into tune
+          pt += f0 * 2.72 / sr; if (pt >= 1) pt -= 1;
+          e *= kd; et *= kt; t++;
+          const a = t < att ? t / att : 1, o = (Math.sin(TAU * ph) * e + Math.sin(TAU * pt) * et * ta) * a * g;
+          L[j] += o * pl; R[j] += o * pr;
+        }
+        Object.assign(v, { ph, pt, e1: e, et, gl }); v.lvl = e; if (e < 1e-4) v.dead = true;
       } else if (v.k === 4) {
         const F = v.F, qq = v.qq, kd = v.kd1, inc = v.f / sr; let lo = v.lo, bp = v.bp, ph = v.ph, e = v.e1;
         for (let j = 0; j < n; j++) {

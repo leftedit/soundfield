@@ -6,15 +6,14 @@ import { iconBtn, linkPanel } from '../../packages/core-audio/icons.js';
 import { $, clamp, store, sliders, audioChain, muteButton, drawMeter } from '../../packages/ui/kit.js';
 import { session, followTransport } from '../../packages/core-audio/session.js';
 
-// Fractal World: a little round world drawn in green wire. Fractal mountains ring its inside and wiry
-// trees grow in from them; a cloud hangs in the middle and rains grains of sand. The grains fall down the
+// Fractal World: a little round world drawn in green wire. Fractal mountains ring its inside; a cloud hangs in the middle and rains grains of sand. The grains fall down the
 // screen, whichever way the world is turned, and each one that lands plays the next note of an arpeggio.
 // Landed sand piles up and slides like sand (a falling-sand grid in the world's own frame, with gravity
 // pointing whichever way is down right now); as the world turns, the piles slump and pour over ledges,
-// and every grain that drops and lands plays again. Tree trunks let sand through; their leaves catch it.
+// and every grain that drops and lands plays again.
 {
   const TAU = Math.PI * 2;
-  const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true, voice: 'harp' });
+  const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true, voice: 'crystal' });
   if (!S.v3) { S.rain = 0.8; S.v3 = 1; S.save(); } // the rain now starts slow
   const SL = [
     { id: 'rain', label: 'Rain', min: 0.2, max: 24, def: 0.8, log: true, fmt: (v) => v.toFixed(v < 1 ? 1 : 0) + '/s' },
@@ -45,8 +44,9 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   const newWorld = () => { S.seed = (Math.random() * 1e9) | 0; S.save(); build(); };
   $('#newWorld').addEventListener('click', newWorld);
   // what the grains sound like
-  const VOICES = { synth: 0, harp: 1, wood: 2, felt: 3, breath: 4 };
-  if (!(S.voice in VOICES)) S.voice = 'harp';
+  const VOICES = { synth: 0, harp: 1, wood: 2, felt: 3, breath: 4, crystal: 5 };
+  if (!S.v4) { S.voice = 'crystal'; S.v4 = 1; S.save(); } // the crystal drop is the sound now
+  if (!(S.voice in VOICES)) S.voice = 'crystal';
   $('#voice').value = S.voice;
   $('#voice').addEventListener('change', (e) => { S.voice = e.target.value; S.save(); apply(); });
 
@@ -76,36 +76,18 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   function build() {
     const rand = rng(S.seed | 0);
     const h = ridge(rand, 8, 0.13, 0.05, 0.4);
-    const at = (a) => { const u = ((a / TAU) % 1 + 1) % 1 * MOUNT, i = Math.floor(u), f = u - i; return h[i] * (1 - f) + h[(i + 1) % MOUNT] * f; };
     const strata = [0.84, 0.68, 0.52, 0.37, 0.22].map((k) => { const w = ridge(rand, 16, 0.05, -0.05, 0.05); return h.map((x, i) => Math.max(0.004, x * k + w[i] * x)); });
-    // wiry trees growing inward from the slopes; leaves at the tips
-    const trees = [], leaves = [];
-    const nt = 3 + Math.floor(rand() * 2);
-    for (let t = 0; t < nt; t++) {
-      const a = (t + rand() * 0.6) / nt * TAU, r0 = 1 - at(a) + 0.01;
-      const grow = (x, y, ang, l, d) => {
-        const x2 = x + Math.cos(ang) * l, y2 = y + Math.sin(ang) * l;
-        if (Math.hypot(x2, y2) < 0.33) { leaves.push([x, y, 0.016 + rand() * 0.01]); return; }
-        trees.push([x, y, x2, y2, d]);
-        if (d === 0) { leaves.push([x2, y2, 0.016 + rand() * 0.012]); return; }
-        const sp = 0.3 + rand() * 0.35;
-        grow(x2, y2, ang - sp * (0.6 + rand() * 0.7), l * (0.68 + rand() * 0.14), d - 1);
-        grow(x2, y2, ang + sp * (0.6 + rand() * 0.7), l * (0.68 + rand() * 0.14), d - 1);
-      };
-      grow(Math.cos(a) * r0, Math.sin(a) * r0, a + Math.PI + (rand() - 0.5) * 0.35, 0.1 + rand() * 0.04, 5);
-    }
     let d = Math.floor(rand() * 3); degMap = [];
     for (let i = 0; i < NB; i++) { d = ((d + [2, 3, 4, 5][Math.floor(rand() * 4)]) % len + len) % len; degMap.push(d); }
-    shapes = { h, strata, trees, leaves };
+    shapes = { h, strata };
     rasterise(); paintTerrain();
     sand.fill(0); mv.fill(0); grains = 0; nf = 0; // an empty world: all the sand comes from the cloud
   }
   const contour = (g, h, fresh = true) => { if (fresh) g.beginPath(); for (let i = 0; i <= MOUNT; i++) { const a = i / MOUNT * TAU, r = 1 - h[i % MOUNT]; i ? g.lineTo(Math.cos(a) * r, Math.sin(a) * r) : g.moveTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); };
-  function rasterise() { // what stops sand: the mountains and the leaves (not the trunks and branches)
+  function rasterise() { // what stops sand: the mountains
     const oc = new OffscreenCanvas(G, G), g = oc.getContext('2d');
     g.setTransform(G / 2, 0, 0, G / 2, G / 2, G / 2);
     g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 1.6, 0, TAU); contour(g, shapes.h, false); g.fill('evenodd');
-    for (const [x, y, r] of shapes.leaves) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
     const d = g.getImageData(0, 0, G, G).data;
     for (let i = 0; i < G * G; i++) {
       const x = (i % G + 0.5) * CELL - 1, y = (Math.floor(i / G) + 0.5) * CELL - 1;
@@ -128,10 +110,6 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     for (let k = 0; k < 96; k++) { const i = k * MOUNT / 96, a = i / MOUNT * TAU, r1 = 1 - shapes.h[i], r0 = 0.985; g.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); g.lineTo(Math.cos(a) * r0, Math.sin(a) * r0); }
     g.strokeStyle = `rgba(${INK},0.08)`; g.lineWidth = px; g.stroke();
     contour(g, shapes.h); g.strokeStyle = `rgba(${INK},0.95)`; g.lineWidth = px * 1.6; g.stroke();
-    g.beginPath(); for (const [x, y, x2, y2] of shapes.trees) { g.moveTo(x, y); g.lineTo(x2, y2); }
-    g.strokeStyle = `rgba(${INK},0.55)`; g.lineWidth = px; g.stroke();
-    g.beginPath(); for (const [x, y, r] of shapes.leaves) { for (let k = 0; k <= 6; k++) { const a = k / 6 * TAU + x * 9, X = x + Math.cos(a) * r, Y = y + Math.sin(a) * r; k ? g.lineTo(X, Y) : g.moveTo(X, Y); } }
-    g.strokeStyle = `rgba(${INK},0.85)`; g.lineWidth = px; g.stroke();
   }
 
   // ---------- sand ----------
