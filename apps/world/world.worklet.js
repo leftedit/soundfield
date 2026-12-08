@@ -1,10 +1,10 @@
-// Fractal World: a light synth that the falling sand plays, a note per grain that lands, and thunder.
-//   kind 0  a soft FM pluck: a sine whose brightness (the FM index) falls away quickly, with a slightly
-//           detuned twin on the other side, so each grain is a small clean blip of light
-//   kind 5  thunder: a long low rumble of dark noise
+// Fractal World: a light synth that the sand plays, one note for every grain that lands or comes to rest.
+// Each note is a soft FM pluck: a sine whose brightness (the FM index) falls away quickly, with a slightly
+// detuned twin on the other side, so each grain is a small clean blip of light. The page sends a frame's
+// grains together; they are spread evenly across the frame, so a pouring dune is a stream, not a chord.
 // Then a ping-pong echo on the beat (a dotted eighth) and a gentle soft clip.
 const TAU = Math.PI * 2;
-const MAXV = 24;
+const MAXV = 32;
 
 class World extends AudioWorkletProcessor {
   constructor() {
@@ -13,47 +13,41 @@ class World extends AudioWorkletProcessor {
     this.P = { level: 0.8, bright: 0.5, decay: 0.5, echo: 0.35, delayT: 0.5 };
     this.DL = 1 << 17; this.dL = new Float32Array(this.DL); this.dR = new Float32Array(this.DL); this.dw = 0;
     this.dT = 0.5 * sampleRate; this.fbL = 0; this.fbR = 0;
+    this.q = []; // [sample to start at, f, vel, pan]
+    this.clock = 0;
     this.port.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'n') this.note(m);
+      else if (m.type === 'ns') { // a frame's worth of grains
+        const l = m.l, c = l.length / 3, span = Math.min(0.05, m.span || 0.016) * sampleRate;
+        for (let i = 0; i < c; i++) this.q.push([this.clock + (i + Math.random() * 0.5) * span / c, l[i * 3], l[i * 3 + 1], l[i * 3 + 2]]);
+      }
       else if (m.type === 'p') Object.assign(this.P, m.p);
     };
   }
   note(m) {
     let v = this.v.find((x) => x.dead);
-    if (!v) { let q = Infinity; for (const x of this.v) if (x.k === 0 && x.e < q) { q = x.e; v = x; } if (!v) return; }
+    if (!v) { let q = Infinity; for (const x of this.v) if (x.e * x.g < q) { q = x.e * x.g; v = x; } } // the quietest gives way
     const sr = sampleRate, vel = Math.min(1, m.vel ?? 0.6);
-    Object.assign(v, { dead: false, k: m.k, t: 0, pan: m.pan ?? 0, f: m.f, vel, e: 1, p1: 0, p2: 0, pm: 0 });
-    if (m.k === 0) {
-      v.kd = Math.exp(-1 / ((0.22 + this.P.decay * 1.3) * Math.pow(400 / Math.max(100, m.f), 0.25) * sr));
-      v.ki = Math.exp(-1 / (0.07 * sr));
-      v.I = (0.4 + 2.2 * this.P.bright) * (0.5 + 0.5 * vel); v.ie = 1;
-      v.g = 0.3 * (0.25 + 0.75 * vel);
-    } else {
-      v.len = (5 + 3 * Math.random()) * sr; v.g = 0.6 * vel; v.n1 = 0; v.n2 = 0; v.rum = [Math.random(), Math.random(), Math.random()];
-    }
+    Object.assign(v, { dead: false, t: 0, pan: m.pan ?? 0, f: m.f, vel, e: 1, p1: 0, p2: 0, pm: 0 });
+    v.kd = Math.exp(-1 / ((0.22 + this.P.decay * 1.3) * Math.pow(400 / Math.max(100, m.f), 0.25) * sr));
+    v.ki = Math.exp(-1 / (0.07 * sr));
+    v.I = (0.4 + 2.2 * this.P.bright) * (0.5 + 0.5 * vel); v.ie = 1;
+    v.g = 0.3 * (0.25 + 0.75 * vel);
   }
   process(_i, outputs) {
     const L = outputs[0][0], R = outputs[0][1] || L, n = L.length, sr = sampleRate, P = this.P;
     L.fill(0); if (R !== L) R.fill(0);
-    let active = 0; for (const v of this.v) if (!v.dead && v.k === 0) active += v.e;
+    if (this.q.length) { // grains due in this block (to the block: under 3 ms)
+      const end = this.clock + n; let w = 0;
+      for (const g of this.q) { if (g[0] < end) this.note({ f: g[1], vel: g[2], pan: g[3] }); else this.q[w++] = g; }
+      this.q.length = w;
+    }
+    this.clock += n;
+    let active = 0; for (const v of this.v) if (!v.dead) active += v.e;
     const norm = P.level / Math.sqrt(1 + active * 0.3);
     for (const v of this.v) {
       if (v.dead) continue;
-      if (v.k === 5) { // thunder: a crack, then rolling swells of dark noise
-        let n1 = v.n1, n2 = v.n2, t = v.t; const g = v.g * P.level;
-        for (let j = 0; j < n; j++) {
-          const u = t / v.len; t++;
-          const kc = 1 - Math.exp(-TAU * (55 + 800 * Math.exp(-u * 9)) / sr);
-          n1 += (Math.random() * 2 - 1 - n1) * kc; n2 += (n1 - n2) * kc;
-          const roll = 0.35 + 0.65 * Math.abs(Math.sin(TAU * (u * (2 + v.rum[0] * 3) + v.rum[1])));
-          const env = (u < 0.004 ? u / 0.004 : Math.exp(-(u - 0.004) * 4.5)) * roll;
-          const y = n2 * env * g * 2.2; L[j] += y * (0.8 + 0.2 * v.rum[2]); R[j] += y * (1 - 0.2 * v.rum[2]);
-        }
-        v.n1 = n1; v.n2 = n2; v.t = t;
-        if (t >= v.len) v.dead = true;
-        continue;
-      }
       const pl = Math.cos((v.pan + 1) * Math.PI / 4), pr = Math.sin((v.pan + 1) * Math.PI / 4);
       const i1 = v.f / sr, i2 = v.f * 1.0042 / sr, g = v.g * norm, kd = v.kd, ki = v.ki, I = v.I;
       let p1 = v.p1, p2 = v.p2, pm = v.pm, e = v.e, ie = v.ie, t = v.t;

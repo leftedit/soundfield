@@ -91,7 +91,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     for (let i = 0; i < NB; i++) { d = ((d + [2, 3, 4, 5][Math.floor(rand() * 4)]) % len + len) % len; degMap.push(d); }
     shapes = { h, strata, trees, leaves };
     rasterise(); paintTerrain();
-    sand.fill(0); grains = 0; nf = 0; seedSand();
+    sand.fill(0); mv.fill(0); grains = 0; nf = 0; // an empty world: all the sand comes from the cloud
   }
   const contour = (g, h, fresh = true) => { if (fresh) g.beginPath(); for (let i = 0; i <= MOUNT; i++) { const a = i / MOUNT * TAU, r = 1 - h[i % MOUNT]; i ? g.lineTo(Math.cos(a) * r, Math.sin(a) * r) : g.moveTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); };
   function rasterise() { // what stops sand: the mountains and the leaves (not the trunks and branches)
@@ -131,17 +131,14 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   const cellAt = (x, y) => { const i = Math.floor((x + 1) / CELL), j = Math.floor((y + 1) / CELL); return i < 0 || j < 0 || i >= G || j >= G ? -1 : j * G + i; };
   const taken = (k) => k < 0 || solid[k] === 1 || sand[k] !== 0;
   // grains in the air: they fall freely until they hit something, then join the grid
+  // a grain's trip, from starting to move to being still again, plays once: fRain is 1 rain, 0 a grain that
+  // started to fall, 2 one that already played on this trip (it tipped off the edge where it landed)
   const MAXF = 1600, fx = new Float32Array(MAXF), fy = new Float32Array(MAXF), fvx = new Float32Array(MAXF), fvy = new Float32Array(MAXF), fRain = new Uint8Array(MAXF), fShade = new Uint8Array(MAXF);
-  let nf = 0, simT = 0, quietUntil = 0;
+  let nf = 0, simT = 0;
+  // 0: at rest. 1+: sliding (plays when it stops), counting the steps it has been held still.
+  // 128+: the same, for a grain that has just landed and already played (it settles quietly).
+  const mv = new Uint8Array(G * G);
   function fly(x, y, vx, vy, rain, shade) { if (nf >= MAXF) return; fx[nf] = x; fy[nf] = y; fvx[nf] = vx; fvy[nf] = vy; fRain[nf] = rain; fShade[nf] = shade; nf++; }
-  function seedSand() { // a dune to start with, settling quietly at the bottom
-    quietUntil = simT + 4;
-    const [gx, gy] = gravDir(), want = S.sand * 0.45;
-    for (let tries = 0; grains < want && tries < 60000; tries++) {
-      const a = Math.atan2(gy, gx) + (Math.random() - 0.5) * 1.5, r = 0.4 + Math.random() * 0.6, k = cellAt(Math.cos(a) * r, Math.sin(a) * r);
-      if (!taken(k)) { sand[k] = 120 + Math.random() * 135; grains++; }
-    }
-  }
   const free = (i, j, di, dj) => { const x = i + di, y = j + dj; return x >= 0 && y >= 0 && x < G && y < G && !solid[y * G + x] && !sand[y * G + x]; };
   const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   // One step of the falling-sand grid. Down is gravity rounded to one of eight directions; a grain moves
@@ -158,21 +155,26 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
         const i = i0 + is * ii, k = j * G + i, s = sand[k]; if (!s) continue;
         if (free(i, j, dx, dy)) {
           if (free(i, j, 2 * dx, 2 * dy) && free(i, j, 3 * dx, 3 * dy)) { // open air: let it fall
-            sand[k] = 0; grains--; fly((i + 0.5) * CELL - 1, (j + 0.5) * CELL - 1, gx * 0.25, gy * 0.25, 0, s); continue;
+            fly((i + 0.5) * CELL - 1, (j + 0.5) * CELL - 1, gx * 0.25, gy * 0.25, mv[k] >= 128 ? 2 : 0, s); sand[k] = 0; mv[k] = 0; grains--; continue;
           }
-          sand[k + dx + dy * G] = s; sand[k] = 0; continue;
+          const t = k + dx + dy * G; sand[t] = s; mv[t] = mv[k] >= 128 ? 128 : 1; sand[k] = 0; mv[k] = 0; continue;
+        }
+        const first = Math.random() < 0.5 ? A : B, second = first === A ? B : A;
+        const c1 = free(i, j, first[0], first[1]), c2 = !c1 && free(i, j, second[0], second[1]);
+        if (!c1 && !c2) { // nowhere to go. If it was sliding and stays put a few steps, it has come to rest: it plays, once
+          if (mv[k] && (++mv[k] & 127) > 8) { const quiet = mv[k] >= 128; mv[k] = 0; if (!quiet) land((i + 0.5) * CELL - 1, (j + 0.5) * CELL - 1, 0, 2); }
+          continue;
         }
         if (Math.random() < 0.12) continue; // a little friction
-        const first = Math.random() < 0.5 ? A : B, second = first === A ? B : A;
-        if (free(i, j, first[0], first[1])) { sand[k + first[0] + first[1] * G] = s; sand[k] = 0; }
-        else if (free(i, j, second[0], second[1])) { sand[k + second[0] + second[1] * G] = s; sand[k] = 0; }
+        const m = c1 ? first : second, t = k + m[0] + m[1] * G;
+        sand[t] = s; mv[t] = mv[k] >= 128 ? 128 : 1; sand[k] = 0; mv[k] = 0;
       }
     }
   }
   function settle(x, y, k, s) { // put a landed grain in the nearest free cell
-    if (k >= 0 && !taken(k)) { sand[k] = s; grains++; return; }
+    if (k >= 0 && !taken(k)) { sand[k] = s; mv[k] = 128; grains++; return; }
     const i = Math.floor((x + 1) / CELL), j = Math.floor((y + 1) / CELL);
-    for (const [di, dj] of DIRS) { const kk = cellAt((i + di + 0.5) * CELL - 1, (j + dj + 0.5) * CELL - 1); if (!taken(kk)) { sand[kk] = s; grains++; return; } }
+    for (const [di, dj] of DIRS) { const kk = cellAt((i + di + 0.5) * CELL - 1, (j + dj + 0.5) * CELL - 1); if (!taken(kk)) { sand[kk] = s; mv[kk] = 128; grains++; return; } }
   }
 
   // ---------- turning ----------
@@ -182,21 +184,21 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   const toScreen = (x, y) => [Math.cos(theta) * x - Math.sin(theta) * y, Math.sin(theta) * x + Math.cos(theta) * y];
 
   // ---------- each grain that lands plays the next note ----------
-  let lastNote = 0;
-  const ripples = [];
-  function land(x, y, speed, rain) {
-    if (!node || !playing || simT < quietUntil || speed < 0.3) return;
-    const gap = simT - lastNote;
-    if (gap < 0.05 || (!rain && (gap < 0.11 || Math.random() > 0.6))) return;
-    lastNote = simT;
+  // Every grain plays once each time it lands or comes to rest: no thinning. kind: 1 rain from the cloud,
+  // 0 a grain that fell off a ledge or was thrown, 2 a grain that slid down a slope and stopped.
+  const ripples = [], pending = [];
+  let landed = 0; // grains that have played (for tests)
+  function land(x, y, speed, kind) {
+    if (!node || !playing) return;
     // the chord: of whichever part of the world is at the bottom of the screen now
     const [bx, by] = toWorld(0, 1), region = Math.floor(((Math.atan2(by, bx) / TAU) % 1 + 1) % 1 * NB), root = degMap[region] ?? 0;
     const ARP = [0, 2, 4, 7, 9, 11, 9, 7, 4, 2]; // scale steps: up two octaves of the chord, and back
     const st = ARP[arpI++ % ARP.length], idx = root + (st < 7 ? st : st - 7 + len);
-    const vel = clamp(Math.pow(speed / 1.6, 0.8), 0.15, 1) * (rain ? 1 : 0.7);
+    const vel = kind === 2 ? 0.22 + Math.random() * 0.08 : clamp(Math.pow(speed / 1.6, 0.8), 0.15, 1) * (kind ? 1 : 0.7);
     const [sx] = toScreen(x, y);
-    node.port.postMessage({ type: 'n', k: 0, f: notes[clamp(idx, 0, notes.length - 1)], vel, pan: clamp(sx * 0.8, -0.85, 0.85) });
-    ripples.push({ x, y, t: 0, v: vel }); if (ripples.length > 40) ripples.shift();
+    landed++;
+    pending.push(notes[clamp(idx, 0, notes.length - 1)], vel, clamp(sx * 0.8, -0.85, 0.85));
+    if (kind !== 2 || Math.random() < 0.2) { ripples.push({ x, y, t: 0, v: vel }); if (ripples.length > 40) ripples.shift(); }
   }
 
   // ---------- grains in the air ----------
@@ -217,7 +219,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
       }
       if (hit) {
         settle(lx, ly, cellAt(lx, ly), fShade[n]);
-        land(lx, ly, Math.hypot(ux, uy), fRain[n]);
+        if (fRain[n] !== 2) land(lx, ly, Math.hypot(ux, uy), fRain[n]); // 2: it already played on this trip
         nf--; fx[n] = fx[nf]; fy[n] = fy[nf]; fvx[n] = fvx[nf]; fvy[n] = fvy[nf]; fRain[n] = fRain[nf]; fShade[n] = fShade[nf];
       } else { fx[n] = nx; fy[n] = ny; fvx[n] = ux; fvy[n] = uy; }
     }
@@ -225,7 +227,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
 
   // ---------- rain, storms, lightning ----------
   let rainAcc = 0, storm = 0, charge = 0, nextBolt = 25 + Math.random() * 30, flash = 0, bolt = null, cloudPulse = 0;
-  const CLOUD = 0.17;
+  const CLOUD = 0.1;
   function rainGrain(spread = 1) {
     const sx = (Math.random() * 2 - 1) * CLOUD * 0.8 * spread, sy = CLOUD * 0.42;
     const [x, y] = toWorld(sx, sy), [ux, uy] = toWorld((Math.random() - 0.5) * 0.05, 0.2 + Math.random() * 0.1);
@@ -257,9 +259,8 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     for (let dj = -R; dj <= R && thrown < 90; dj++) for (let di = -R; di <= R && thrown < 90; di++) {
       const i = ci + di, j = cj + dj, dd = Math.hypot(di, dj); if (i < 0 || j < 0 || i >= G || j >= G || dd > R || !sand[j * G + i] || Math.random() < 0.4) continue;
       const k = j * G + i, x = (i + 0.5) * CELL - 1, y = (j + 0.5) * CELL - 1, [ux, uy] = [-wx, -wy], m = Math.hypot(ux, uy) || 1, sp = (0.5 + Math.random() * 0.7) * (1 - dd / R * 0.5);
-      fly(x, y, ux / m * sp + (Math.random() - 0.5) * 0.6, uy / m * sp + (Math.random() - 0.5) * 0.6, 0, sand[k]); sand[k] = 0; grains--; thrown++;
+      fly(x, y, ux / m * sp + (Math.random() - 0.5) * 0.6, uy / m * sp + (Math.random() - 0.5) * 0.6, 0, sand[k]); sand[k] = 0; mv[k] = 0; grains--; thrown++;
     }
-    if (node && playing) setTimeout(() => node && playing && node.port.postMessage({ type: 'n', k: 5, f: 60, vel: 0.75 + Math.random() * 0.25, pan: 0 }), 200 + Math.random() * 900);
   }
   addEventListener('keydown', (e) => {
     if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey) return;
@@ -290,7 +291,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   new Gestures(cv, {
     onDown(p, e) {
       const dx = (p.x - CX) / RP, dy = (p.y - CY) / RP;
-      if (Math.hypot(dx, dy) < CLOUD * 1.35) { hitCloud(p, e); return; }
+      if (Math.hypot(dx, dy) * RP < Math.max(CLOUD * 1.5 * RP, 40)) { hitCloud(p, e); return; } // a smaller cloud, still easy to hit
       if (grab) return;
       grab = { id: p.id, a: Math.atan2(p.y - CY, p.x - CX), t: performance.now(), w: 0, pending: 0 };
       omegaFree = 0;
@@ -347,8 +348,9 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     let over = grains - S.sand;
     for (let tries = 0; over > 0 && tries < 3000; tries++) {
       const k = (Math.random() * G * G) | 0; if (!sand[k]) continue;
-      if (tries > 2500 || (taken(k - 1) && taken(k + 1) && taken(k - G) && taken(k + G))) { sand[k] = 0; grains--; over--; }
+      if (tries > 2500 || (taken(k - 1) && taken(k + 1) && taken(k - G) && taken(k + G))) { sand[k] = 0; mv[k] = 0; grains--; over--; }
     }
+    if (pending.length) { node?.port.postMessage({ type: 'ns', l: pending.slice(), span: dt }); pending.length = 0; }
     draw(dt);
     requestAnimationFrame(frame);
   }
@@ -401,7 +403,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     g.strokeStyle = `rgba(${INK},${al * 0.25})`; g.lineWidth = 1; g.stroke();
     if (charge > 0.05) { g.beginPath(); g.arc(CX, CY, r0 * 1.2, 0, TAU); g.strokeStyle = `rgba(${INK},${charge * 0.5})`; g.setLineDash([3, 4]); g.stroke(); g.setLineDash([]); }
   }
-  window.__worldDbg = /* for tests */ () => ({ grains, flying: nf, theta, ripples: ripples.length });
+  window.__worldDbg = /* for tests */ () => ({ grains, flying: nf, landed, theta, ripples: ripples.length });
   window.__worldDbg.lightning = lightning; window.__worldDbg.spin = (w) => { omegaFree = w; };
   requestAnimationFrame(frame);
   registerOffline('../../sw.js');
