@@ -8,12 +8,15 @@
 //   4 breath  a puff of breath through a reed: noise through a narrow resonance at the note, a slow swell
 //   5 crystal a very light drop on glass: a pure tone two octaves up that slides into pitch in a few ms
 //             (the way a drop's ring rises as it lands), with a glassy tick that's gone in 20 ms
+//   6 grain   almost nothing: a pitched tok a few ms long (a sine that drops into pitch as it dies) and a
+//             speck of click. It's sent hard into the reverb (output 2) and the echo, which keep it alive.
 // Each note also has a `tone` (0…1) from the page: busier moments are darker. The page sends a frame's
 // grains together; they're spread evenly across the frame, so a pouring dune is a stream, not a chord.
 // Then a ping-pong echo on the beat (a dotted eighth) and a gentle soft clip.
 const TAU = Math.PI * 2;
 const MAXV = 32, KSN = 4096, KSM = KSN - 1;
-const GAIN = [0.32, 0.39, 0.53, 0.46, 1.5, 0.42]; // per sound, so they sit at about the same loudness
+const GAIN = [0.16, 0.195, 0.265, 0.23, 0.75, 0.21, 0.37]; // per sound, so they sit at about the same loudness (halved: it was too loud)
+const SEND = [0, 0, 0, 0, 0, 0, 2.2]; // extra reverb send per sound (on output 2)
 
 class World extends AudioWorkletProcessor {
   constructor() {
@@ -68,6 +71,10 @@ class World extends AudioWorkletProcessor {
       const fall = 1.5 - 1.1 * br, base = (0.5 + 2.4 * ring) * lowLong, B = 0.0003, r = [], a = [], t = [];
       for (let n = 1; n <= 6; n++) { r.push(n * Math.sqrt(1 + B * n * n)); a.push(Math.pow(n, -1.1) * Math.exp(-(n - 1) * fall)); t.push(base / Math.pow(n, 0.8)); }
       sinPartials(r, a, t, 0.007);
+    } else if (k === 6) { // grain
+      v.f = f * 2; v.ph = 0; v.e1 = 1; v.ec = 1; v.hp = 0; v.nz = 0;
+      v.kd1 = Math.exp(-1 / ((0.005 + 0.014 * ring) * sr)); v.kc = Math.exp(-1 / (0.0007 * sr));
+      v.cl = 0.1 + 0.25 * br; v.att = 0.0002 * sr; v.ld = v.kd1;
     } else if (k === 5) { // crystal drop
       v.f = f * 4; v.ph = 0; v.pt = 0; v.e1 = 1; v.et = 1;
       v.kd1 = Math.exp(-1 / ((0.12 + 0.55 * ring) * Math.pow(800 / Math.min(4000, v.f), 0.35) * sr));
@@ -80,6 +87,7 @@ class World extends AudioWorkletProcessor {
   }
   process(_i, outputs) {
     const L = outputs[0][0], R = outputs[0][1] || L, n = L.length, sr = sampleRate, P = this.P;
+    const WL = outputs[1]?.[0], WR = outputs[1]?.[1] || WL; // the reverb send
     L.fill(0); if (R !== L) R.fill(0);
     if (this.q.length) { // grains due in this block
       const end = this.clock + n; let w = 0;
@@ -116,6 +124,18 @@ class World extends AudioWorkletProcessor {
         }
         v.w = w; v.lvl *= Math.pow(v.ld, n);
         if (t > v.life || v.lvl < 1e-3) v.dead = true;
+      } else if (v.k === 6) {
+        const f0 = v.f, kd = v.kd1, kc = v.kc, cl = v.cl, sl = SEND[6] * pl, sr2 = SEND[6] * pr; let ph = v.ph, e = v.e1, ec = v.ec, hp = v.hp;
+        for (let j = 0; j < n; j++) {
+          const ch = Math.exp(-t / (0.002 * sr)); // drops into pitch as it dies
+          ph += f0 * (1 + 0.25 * ch) / sr; if (ph >= 1) ph -= 1;
+          e *= kd; ec *= kc; t++;
+          const wn = Math.random() * 2 - 1; hp += (wn - hp) * 0.5; // the click: noise with its lows taken out
+          const o = (Math.sin(TAU * ph) * e * (t < att ? t / att : 1) + (wn - hp) * ec * cl) * g;
+          L[j] += o * pl; R[j] += o * pr;
+          if (WL) { WL[j] += o * sl; WR[j] += o * sr2; }
+        }
+        Object.assign(v, { ph, e1: e, ec, hp }); v.lvl = e; if (e < 1e-4 && ec < 1e-4) v.dead = true;
       } else if (v.k === 5) {
         const f0 = v.f, kd = v.kd1, kt = v.kt, ta = v.ta, kg = Math.exp(-1 / (0.006 * sr)); let ph = v.ph, pt = v.pt, e = v.e1, et = v.et, gl = v.gl ?? 1;
         if (t === 0) gl = 1;

@@ -27,7 +27,7 @@
 </div>
 <section id="fx"></section>
 <div class="dock">
-  <select id="voice" aria-label="Sound"><option value="crystal">Crystal drop</option><option value="harp">Harp</option><option value="wood">Wood</option><option value="felt">Felt piano</option><option value="breath">Breath</option><option value="synth">Synth</option></select>
+  <select id="voice" aria-label="Sound"><option value="grain">Grain</option><option value="crystal">Crystal drop</option><option value="harp">Harp</option><option value="wood">Wood</option><option value="felt">Felt piano</option><option value="breath">Breath</option><option value="synth">Synth</option></select>
   <button id="rainBtn" type="button" aria-pressed="true" title="The cloud rains sand on its own; off, only when you tap it">Rain</button>
   <button id="boltBtn" type="button" title="Lightning (or tap the cloud hard, or three times quickly; L on a keyboard)">Lightning</button>
 </div>
@@ -41,7 +41,7 @@
   <div id="sliders"></div>
   <p class="hint"><button id="newWorld" type="button" title="Grow a new landscape (N on a keyboard)">New world</button> grows a different landscape, empty again.</p>
   <p class="hint">The world starts empty; all its sand comes from the cloud. Grains fall from it straight down the screen whichever way the world is turned. Every grain plays one note of an arpeggio, once each time it moves: when it lands, or when it stops after sliding down a slope. The arpeggio runs up and down the chord of whichever part of the world is at the bottom, so the harmony changes slowly as the world turns. The sand piles up, slides and pours over ledges like sand, and grains that drop and land play again.</p>
-  <p class="hint">Sound is what the grains play: Crystal drop (a tiny, light drop of glass), Harp (plucked strings), Wood (soft mallets on wooden bars), Felt piano, Breath (puffs through a reed) or Synth. The busier it gets, the softer and darker each grain, so a pour is a gentle roll rather than a roar. The arpeggio moves on with the beat (in eighth notes), so grains landing together play the same note.</p>
+  <p class="hint">Sound is what the grains play: Grain (almost nothing: a tiny pitched tok a few milliseconds long, kept alive by the reverb and echo; Space and Echo shape it most), Crystal drop (a tiny, light drop of glass), Harp (plucked strings), Wood (soft mallets on wooden bars), Felt piano, Breath (puffs through a reed) or Synth. The busier it gets, the softer and darker each grain, so a pour is a gentle roll rather than a roar. The arpeggio moves on with the beat (in eighth notes), so grains landing together play the same note.</p>
   <p class="hint">Tap the cloud for a burst of rain. Tap it hard (a firm thumb) or three times quickly for lightning; it also strikes now and then on its own (Storms). Drag round the world to turn it faster, or flick it and let it spin; turn it over and the dunes pour down the other way. Lightning makes no sound itself; it throws up the sand where it strikes, and every grain plays as it lands.</p>
   <p class="hint">Rain is how often the cloud rains on its own. Turn is how fast the world turns by itself. Sand is how much the world holds (past that, grains buried deep in the piles disappear). Ring is how long each note sounds, Brightness how bright it starts. Echo repeats each note on the beat (a dotted eighth; in a Session, at the session tempo). In a Session the cloud holds its rain while paused.</p>
   <p class="hint">Keys: L lightning, R rain, N new world. <a href="../../index.html">All tools</a></p>
@@ -49,7 +49,7 @@
 <div id="intro"><div class="card">
   <h1>Fractal World</h1>
   <p>A little round world in green wire. A cloud in the middle rains grains of sand, and each grain that lands plays the next note.</p>
-  <ul><li>Tap the cloud for rain; hit it hard for lightning.</li><li>Drag the world round to turn it; the sand pours.</li><li>Each grain is a light crystal drop; more sounds below.</li></ul>
+  <ul><li>Tap the cloud for rain; hit it hard for lightning.</li><li>Drag the world round to turn it; the sand pours.</li><li>Each grain is a tiny tok, kept alive by the space around it; more sounds below.</li></ul>
   <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
 </div></div>
 <script type="module" src="./world.js"></script>

@@ -13,7 +13,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
 // and every grain that drops and lands plays again.
 {
   const TAU = Math.PI * 2;
-  const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true, voice: 'crystal' });
+  const S = store('world.v2', { key: 2, scale: 'Pentatonic major', oct: 3, seed: 7, rainOn: true, voice: 'grain' });
   if (!S.v3) { S.rain = 0.8; S.v3 = 1; S.save(); } // the rain now starts slow
   const SL = [
     { id: 'rain', label: 'Rain', min: 0.2, max: 24, def: 0.8, log: true, fmt: (v) => v.toFixed(v < 1 ? 1 : 0) + '/s' },
@@ -35,7 +35,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   $('#tune').addEventListener('click', () => $('#sheet').classList.toggle('open'));
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   iconBtn($('#fxBtn'), 'fx', 'Effects pad'); iconBtn($('#tune'), 'settings', 'Settings'); linkPanel($('#tune'), $('#sheet'));
-  let chain = null, node = null, gate = null, playing = true, bpm = 90;
+  let chain = null, node = null, gate = null, wetGate = null, playing = true, bpm = 90;
   muteButton($('#mute'), () => chain?.master, iconBtn);
   const fxPad = createFxPad({ button: $('#fxBtn'), mount: $('#fx'), storageKey: 'world.fx', colour: [77, 255, 136] });
   const syncRain = () => $('#rainBtn').setAttribute('aria-pressed', String(!!S.rainOn));
@@ -44,9 +44,10 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
   const newWorld = () => { S.seed = (Math.random() * 1e9) | 0; S.save(); build(); };
   $('#newWorld').addEventListener('click', newWorld);
   // what the grains sound like
-  const VOICES = { synth: 0, harp: 1, wood: 2, felt: 3, breath: 4, crystal: 5 };
+  const VOICES = { synth: 0, harp: 1, wood: 2, felt: 3, breath: 4, crystal: 5, grain: 6 };
   if (!S.v4) { S.voice = 'crystal'; S.v4 = 1; S.save(); } // the crystal drop is the sound now
-  if (!(S.voice in VOICES)) S.voice = 'crystal';
+  if (!S.v5) { S.voice = 'grain'; S.v5 = 1; S.save(); } // try the new sound first
+  if (!(S.voice in VOICES)) S.voice = 'grain';
   $('#voice').value = S.voice;
   $('#voice').addEventListener('change', (e) => { S.voice = e.target.value; S.save(); apply(); });
 
@@ -305,14 +306,15 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     try {
       chain = await audioChain(fxPad);
       await chain.addWorklet(new URL('./world.worklet.js', import.meta.url).href);
-      node = new AudioWorkletNode(chain.ctx, 'world', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-      gate = new GainNode(chain.ctx); node.connect(gate).connect(chain.input);
+      node = new AudioWorkletNode(chain.ctx, 'world', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] });
+      gate = new GainNode(chain.ctx); node.connect(gate, 0).connect(chain.input);
+      wetGate = new GainNode(chain.ctx); node.connect(wetGate, 1).connect(chain.reverbIn); // Grain's own deep send into the reverb
       tune(); apply();
       if (session) {
         session.on('key', (k) => { if (k.key === S.key && k.scale === S.scale) return; S.key = k.key; if (SCALES[k.scale]) S.scale = k.scale; S.save(); $('#key').value = S.key; $('#scale').value = S.scale; tune(); });
         session.on('clock', (c) => { if (c?.bpm && c.bpm !== bpm) { bpm = c.bpm; apply(); } }); // the echo on the session's beat
         // paused or stopped: the cloud holds its rain, the world stops turning, and it fades out
-        followTransport((on) => { playing = on; gate.gain.setTargetAtTime(on ? 1 : 0, chain.ctx.currentTime, on ? 0.2 : 0.5); });
+        followTransport((on) => { playing = on; for (const gg of [gate, wetGate]) gg.gain.setTargetAtTime(on ? 1 : 0, chain.ctx.currentTime, on ? 0.2 : 0.5); });
       }
       $('#mute').disabled = false; $('#intro').remove();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
