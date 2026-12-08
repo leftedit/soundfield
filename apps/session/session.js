@@ -20,7 +20,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
   ];
   // Remembered in this browser's localStorage (no cookies): the session here, and each instrument's own settings.
   const hadSession = localStorage.getItem('session.v1') != null;
-  const DEFAULTS = { tempo: 90, key: 2, scale: 'Pentatonic major', running: true, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] };
+  const DEFAULTS = { tempo: 90, key: 2, scale: 'Pentatonic major', running: false, focus: 0, mix: {}, masterDb: 0, open: ['drift', 'pulse', 'undertow'] };
   const S = store('session.v1', structuredClone(DEFAULTS));
   S.open = (S.open || []).map((id) => (id === 'lattice' ? 'tines' : id)).filter((id, i, a) => APPS.some((x) => x.id === id) && a.indexOf(id) === i); // Lattice became Tines
   const isOpen = (id) => S.open.includes(id);
@@ -283,7 +283,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
       $('#intro').remove(); ready = true;
       for (const a of APPS) if (isOpen(a.id)) openApp(a.id); else showClosed(a.id);
       focus(S.focus, false);
-      if (S.running) session.play(); else syncTop(); // the instruments pick up the clock as they join
+      syncTop(); // it always opens stopped: nothing sounds until you press play (the instruments join silent)
       broadcast();
     } catch (err) { console.error(err); $('#err').textContent = 'Audio could not start: ' + (err?.message || err); }
   }

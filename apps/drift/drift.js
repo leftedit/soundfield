@@ -151,7 +151,7 @@ import { session } from '../../packages/core-audio/session.js';
         // The Session's transport: pause or stop lets every note ring off; play brings them back.
         let tstate = null, held = null;
         session.on('transport', (t) => {
-          const prev = tstate; tstate = t.state; if (prev === null || prev === t.state) return;
+          const prev = tstate; tstate = t.state; if (prev === t.state) return; // on joining a stopped or paused Session, it holds its notes too
           if (t.state !== 'playing' && !held) {
             held = { dots: dots.map((d, i) => (d.on ? i : -1)).filter((i) => i >= 0), chords: S.chords, perc: S.percOn };
             if (S.chords) for (let k = 0; k < MAXV; k++) node.port.postMessage({ type: 'voice', i: k, on: false });
