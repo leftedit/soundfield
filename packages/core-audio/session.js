@@ -63,6 +63,7 @@ function linkToSession() {
     on(type, fn) { listeners[type].add(fn); if (L.linked) { try { fn(L[type]); } catch {} } return () => listeners[type].delete(fn); },
     setTempo(bpm) { if (L.linked) bc.postMessage({ type: 'req', what: 'tempo', bpm }); },
     setRunning(on) { if (L.linked) bc.postMessage({ type: 'req', what: on ? 'play' : 'stop' }); },
+    toggle() { if (L.linked) bc.postMessage({ type: 'req', what: 'toggle' }); }, // play/pause
     setKey(key, scale) { if (L.linked) bc.postMessage({ type: 'req', what: 'key', key, scale }); },
   };
   const emit = (type) => { for (const fn of [...listeners[type]]) { try { fn(L[type]); } catch (e) { console.error(e); } } };
@@ -136,4 +137,37 @@ if (!isHost && appName && appName !== 'lab') {
     });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+}
+
+// ---------- The space bar: play/pause, on every page and in every state ----------
+// It always drives the transport, even when a button, tick box or slider has focus (it never ticks, presses
+// or opens them); only typing in a text field keeps the space. In the Session or an instrument following it,
+// it plays and pauses the Session. On its own, an instrument with a play button (Pulse, Undertow) uses that;
+// the others pause and resume their sound. Before Begin has been tapped, it begins.
+/** The page's audio engine, set by engine.js, so the space bar can pause instruments without a transport. */
+export const pageAudio = { ctx: null };
+const typing = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
+  (el.tagName === 'INPUT' && /^(text|search|email|number|password|url|tel)$/i.test(el.type)));
+function toggleTransport() {
+  const host = inFrame ? window.parent.__session : isHost ? window.__session : null;
+  if (host?.ctx) { host.transport.state === 'playing' ? host.pause() : host.play(); return; }
+  const begin = document.getElementById('begin');
+  if (begin && document.getElementById('intro')?.isConnected) { begin.click(); return; } // not started yet
+  if (session?.linked) { session.toggle(); return; }
+  if (window.__transportToggle) { window.__transportToggle(); return; }
+  const c = pageAudio.ctx; if (!c) return;
+  if (c.state === 'running') { c.suspend(); pauseNote(true); } else { c.resume(); pauseNote(false); }
+}
+let note = null;
+function pauseNote(on) { // a quiet reminder while an instrument without a play button is paused
+  if (!note) { note = document.createElement('div'); note.setAttribute('role', 'status'); note.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:22px;background:rgba(0,0,0,.6);color:#fff;font:600 15px "Instrument Sans",system-ui,sans-serif;z-index:20;pointer-events:none;transition:opacity .2s'; document.body.appendChild(note); }
+  note.textContent = 'Paused · space to play'; note.style.opacity = on ? '1' : '0';
+}
+for (const type of ['keydown', 'keypress', 'keyup']) {
+  addEventListener(type, (e) => {
+    if (e.key !== ' ' && e.code !== 'Space') return;
+    if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (type === 'keydown' && !e.repeat) toggleTransport();
+  }, true);
 }

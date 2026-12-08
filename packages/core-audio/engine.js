@@ -1,6 +1,6 @@
 // core-audio: shared audio plumbing for every instrument in the project.
 // Plain ES module, no build step.
-import { session, appId, inSession } from './session.js';
+import { session, appId, inSession, pageAudio } from './session.js';
 
 const PREFS_KEY = 'soundfield.audio';
 
@@ -33,7 +33,7 @@ export async function createContext(opts = {}) {
   // iOS: let Web Audio play through the hardware silent switch.
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
-  if (!fresh) { shared = ctx; session?.remote && session.useContext(ctx); } // a page in its own window can follow a Session
+  if (!fresh) { shared = ctx; pageAudio.ctx = ctx; session?.remote && session.useContext(ctx); } // a page in its own window can follow a Session
   return ctx;
 }
 

@@ -17,26 +17,29 @@
    COLOUR: neutral graphite so each instrument's own colour leads. */
 :root{--bg:#121212;--bg2:#1c1c1c;--ink:#f2efea;--dim:#a7a29a;--acc:#f2efea;--on-acc:#121212}
 html,body{overflow:hidden}
-.sbar{position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 104px);padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;flex-direction:column;gap:6px;background:var(--bg);border-bottom:1px solid var(--line);z-index:5;user-select:none}
-.tp{display:flex;align-items:center;gap:6px;height:44px}
-.tp .grow{flex:1}
+.sbar{position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 56px);padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;align-items:center;gap:6px;background:var(--bg);border-bottom:1px solid var(--line);z-index:5;user-select:none}
+.sbar .btns{display:flex;gap:6px;flex:none}
+/* The transport: a toolbar along the bottom, centred. */
+.tp{position:fixed;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom) + 60px);padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);display:flex;align-items:center;justify-content:center;gap:8px;background:var(--bg);border-top:1px solid var(--line);z-index:9;user-select:none}
 .tp .ib:disabled{opacity:.35}
 #gmute[aria-pressed=true]{background:#d8402f;border-color:#d8402f;color:#fff}
 .tempo{display:flex;align-items:center;border:1px solid var(--line);border-radius:22px;height:44px;padding:0 2px}
 .tempo button{border:0;background:transparent;min-height:40px;width:36px;padding:0;font-size:20px;border-radius:50%}
 #tVal{min-width:2.2em;text-align:center;font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;cursor:ns-resize;touch-action:none;padding:8px 0}
 .tempo .u{font-size:12px;color:var(--dim);margin:0 2px 0 1px}
-@media(max-width:430px){.tempo .u{display:none}.tp{gap:4px}}
+@media(max-width:360px){.tempo .u{display:none}}
 .pw{position:relative;flex:none}
 #beat{position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--ink);opacity:0;pointer-events:none}
-#tabs{display:flex;gap:4px;min-width:0;justify-content:center;touch-action:pan-y;height:42px}
-#tabs button{min-height:40px;padding:0 10px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;background:transparent;min-width:40px;flex:none}
+#tabs{display:flex;gap:2px;flex:1;min-width:0;justify-content:center;touch-action:pan-y;height:42px}
+#tabs button{min-height:40px;padding:0 10px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;background:transparent;min-width:30px;flex:none}
+#tabs button .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:84px}
 #tabs button .dot{width:10px;height:10px;border-radius:50%;background:var(--c);opacity:.3;flex:none}
 #tabs button.shut .dot{background:transparent;box-shadow:inset 0 0 0 1.5px var(--c);opacity:.55!important}
 #tabs button[aria-current=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);font-weight:600}
 /* Seven don't fit a phone: there, only the current one shows its name; the rest are coloured dots. */
 @media(max-width:760px){#tabs button:not([aria-current=true]){border-color:transparent;padding:0}#tabs button:not([aria-current=true]) .nm{display:none}}
-#viewport{position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 104px);overflow:hidden}
+#viewport{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 56px);bottom:calc(env(safe-area-inset-bottom) + 60px);overflow:hidden}
+.sheet{bottom:calc(env(safe-area-inset-bottom) + 60px)!important;max-height:calc(100vh - 56px - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important}
 #track{display:flex;height:100%;width:max-content;will-change:transform}
 #track .pane{width:100vw;height:100%;flex:none;position:relative;background:#0d0d0d}
 #track iframe{width:100%;height:100%;border:0;display:block;background:#000}
@@ -89,14 +92,14 @@ h3.sub{font-size:13px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-tr
 </head>
 <body>
 <div class="sbar">
-  <div class="tp" role="toolbar" aria-label="Transport">
-    <span class="pw"><button id="play" type="button" aria-pressed="false"></button><span id="beat"></span></span>
-    <button id="stop" type="button"></button>
-    <div class="tempo"><button id="tDown" type="button" aria-label="Slower">−</button><span id="tVal" role="slider" tabindex="0" aria-label="Tempo, beats per minute: drag to change" aria-valuemin="40" aria-valuemax="180"></span><span class="u">bpm</span><button id="tUp" type="button" aria-label="Faster">+</button></div>
-    <span class="grow"></span>
-    <button id="gmute" type="button" aria-pressed="false"></button><button id="mixBtn" type="button" aria-controls="mix"></button><button id="setBtn" type="button" aria-controls="set"></button>
-  </div>
   <div id="tabs" role="tablist" aria-label="Instruments: tap one, or swipe along this row"></div>
+  <div class="btns"><button id="mixBtn" type="button" aria-controls="mix"></button><button id="setBtn" type="button" aria-controls="set"></button></div>
+</div>
+<div class="tp" role="toolbar" aria-label="Transport">
+  <button id="gmute" type="button" aria-pressed="false"></button>
+  <span class="pw"><button id="play" type="button" aria-pressed="false"></button><span id="beat"></span></span>
+  <button id="stop" type="button"></button>
+  <div class="tempo"><button id="tDown" type="button" aria-label="Slower">−</button><span id="tVal" role="slider" tabindex="0" aria-label="Tempo, beats per minute: drag to change" aria-valuemin="40" aria-valuemax="180"></span><span class="u">bpm</span><button id="tUp" type="button" aria-label="Faster">+</button></div>
 </div>
 <div id="viewport"><div id="track"></div></div>
 <section id="mix" class="sheet" aria-label="Mixer">
@@ -111,7 +114,7 @@ h3.sub{font-size:13px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-tr
   <div class="pair"><select id="key" aria-label="Key"></select><select id="scale" aria-label="Scale"></select><span></span></div>
   <h3 class="sub">Instruments in this session</h3>
   <div id="apps"></div>
-  <p class="hint">Everything here plays on one engine, one clock and one key. The transport bar runs everything: play/pause, stop, master tempo (tap − and +, or drag the number) and a global mute. Pause holds the place; stop goes back to bar 1; both let Drift's notes ring off. Tempo can also be changed in Pulse or Undertow, and their play buttons start and stop everything. The ring on the play button flashes each beat, brightest on the one. The key is shared: change it here, in Drift or in Undertow.</p>
+  <p class="hint">Everything here plays on one engine, one clock and one key. The transport bar at the bottom runs everything: play/pause, stop, master tempo (tap − and +, or drag the number) and a global mute. The space bar plays and pauses, on every page (here, inside any instrument, and in instruments open in other windows). Pause holds the place; stop goes back to bar 1; both let Drift's notes ring off. Tempo can also be changed in Pulse or Undertow, and their play buttons start and stop everything. The ring on the play button flashes each beat, brightest on the one. The key is shared: change it here, in Drift or in Undertow.</p>
   <p class="hint">Drift's chord progression (chord mode, Auto) changes on the bar line, after about as many bars as its "every" time. Pulse's circles and Undertow's steps lock to the same bars, and Undertow's swing sits on that grid. Reels plays its loops at the session tempo, starting on bar 1 (tap Align there to put the reels back in line). Coral's scan line crosses the field in whole bars.</p>
   <p class="hint">Only the instruments ticked above are running; each one open uses more battery. Tap an empty instrument to add it, or untick it here to close it. Coral and Choir fade out on pause and stop and come back on play; Lattice lets latched chords go. Coral, Choir and Lattice play in the session key (Choir and Coral use its scale too).</p>
   <p class="hint">Open in other windows: Drift, Pulse or Undertow opened on their own, in another tab or window of this browser, follow this transport too, staying in time with the session (tap Begin in each one). They let go when the Session closes.</p>
@@ -121,7 +124,7 @@ h3.sub{font-size:13px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-tr
 <div id="intro"><div class="card">
   <h1>Session</h1>
   <p>All the instruments together, on one clock and in one key.</p>
-  <ul><li>Swipe along the top bar to move between them; they all keep playing.</li><li>The transport, tempo, mixer and key are in the top bar. Add more instruments from the dots.</li><li>Play starts the beat from the top of a bar.</li></ul>
+  <ul><li>Swipe along the top bar to move between them; they all keep playing.</li><li>The transport and tempo are along the bottom (space plays and pauses); the mixer and key are at the top. Add more instruments from the dots.</li><li>Play starts the beat from the top of a bar.</li></ul>
   <p id="last" hidden></p>
   <div class="starts"><button id="begin" type="button">Begin</button><button id="fresh" type="button" hidden>Start fresh</button></div>
   <p class="hint small">Your session and each instrument's settings are kept in this browser on this device (no cookies, nothing sent anywhere). Start fresh puts them all back to the start; loops you've added to Reels stay.</p>

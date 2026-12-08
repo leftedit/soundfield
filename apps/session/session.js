@@ -116,6 +116,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
     if (m.type === 'hello') broadcast();
     else if (m.type === 'req') {
       if (m.what === 'tempo') session.setTempo(m.bpm); else if (m.what === 'play') session.play(); else if (m.what === 'stop') session.stop();
+      else if (m.what === 'toggle') session.transport.state === 'playing' ? session.pause() : session.play();
       else if (m.what === 'key') session.setKey(m.key, m.scale);
     }
   };
@@ -140,7 +141,6 @@ import { epochNow } from '../../packages/core-audio/session.js';
   $('#play').addEventListener('click', () => { if (ready) session.transport.state === 'playing' ? session.pause() : session.play(); });
   $('#stop').addEventListener('click', () => ready && session.stop());
   $('#gmute').addEventListener('click', () => ready && session.setMuted(!session.transport.muted));
-  addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body && ready) { e.preventDefault(); $('#play').click(); } });
   // Master tempo: − and + step by one (hold to run); drag the number up/down or sideways for bigger moves.
   const setBpm = (v) => { if (ctx) session.setTempo(v); else { session.clock.bpm = clamp(Math.round(v), 40, 180); S.tempo = session.clock.bpm; S.save(); syncTop(); } };
   for (const [id, d] of [['tDown', -1], ['tUp', 1]]) {

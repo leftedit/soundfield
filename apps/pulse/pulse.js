@@ -14,9 +14,17 @@ import { session } from '../../packages/core-audio/session.js';
   // Bodies are listed in order of importance: the Circles setting keeps the first N.
   // Four sounds only (kick, hi-hat, shaker, clap); circles share them at different speeds and offsets.
   // gain is relative to each sound's natural level (1 = 0 dB on the fader).
-  const P = (voice, r, off, g, pan) => ({ voice, r, off, gain: g * BASE[voice], pan });
+  const P = (voice, r, off, g, pan) => ({ voice, r, off, g, pan });
   const BASE = { kick: 0.72, clap: 0.76, hat: 0.45, shaker: 0.45 };
-  const PRESETS = {
+  // Hit: a circle that plays `voice` once every `every` beats, landing on beat `at` (beats from the bar line;
+  // 0.25 = one sixteenth). g: level (1 = the sound's natural level). The kits' voices work here too.
+  const Hit = (voice, every, at, g, pan = 0) => ({ voice, r: 1 / every, off: ((-at / every) % 1 + 1) % 1, g, pan });
+  // Sparse patterns are lifted (dB) so every pattern plays at about the same loudness (ambient a little softer).
+  const lift = (db, list) => list.map((b) => ({ ...b, g: b.g * Math.pow(10, db / 20) }));
+  // Swung eighths: the off-beat lands late (0.62 of a beat, between straight 0.5 and a triplet's 0.67).
+  const SW = 0.62;
+  const GROUPED = [
+    ['Pulse', {
     'Sparse': [
       P('kick', 0.5, 0, 1, 0),
       P('hat', 1, 0.5, 0.5, -0.3),
@@ -55,7 +63,98 @@ import { session } from '../../packages/core-audio/session.js';
       P('shaker', 1.5, 0, 0.45, 0.25),
       P('clap', 0.375, 0.5, 0.5, 0),
     ],
-  };
+    }],
+    ['Minimal techno', {
+      'Tick': [ // a dry, ticking loop that never quite repeats: the clave runs in threes
+        Hit('bd8', 1, 0, 1), Hit('ch8', 1, 0.5, 0.45, 0.25), Hit('rs8', 2, 0.75, 0.45, 0.3), Hit('cl8', 3, 0.25, 0.35, -0.4),
+        Hit('ch8', 0.5, 0.25, 0.18, -0.5), Hit('cp8', 8, 3, 0.4, 0.1), Hit('shaker', 0.25, 0, 0.16, 0.5), Hit('rs8', 8, 6.75, 0.3, -0.25),
+      ],
+      'Rolling': [ // a dotted-eighth tom against the four-to-the-floor: the 3-against-4 roll
+        Hit('bd7', 1, 0, 1), Hit('oh7', 1, 0.5, 0.35, 0.2), Hit('tm7', 0.75, 0, 0.35, -0.2), Hit('cp7', 2, 1, 0.5, 0.1),
+        Hit('ch7', 0.25, 0, 0.18, -0.35), Hit('rs7', 0.75, 0.25, 0.28, 0.45), Hit('cb7', 4, 2.75, 0.22, -0.4), Hit('tb7', 0.5, 0.25, 0.14, 0.5),
+      ],
+      'Click & cut': [ // sparse and clicky; the clave cycles every five eighths, drifting across the bar
+        Hit('kick', 1, 0, 1), Hit('ch8', 1, 0.75, 0.32, 0.3), Hit('cl8', 2.5, 0.5, 0.35, -0.45), Hit('shaker', 0.5, 0.25, 0.22, 0.4),
+        Hit('rs8', 4, 1.25, 0.3, -0.2), Hit('cp8', 8, 7.5, 0.35, 0.15),
+      ],
+      'Pressure': [ // hypnotic warehouse: rumbling ghost kick, open hats, a rim in threes
+        Hit('bd8', 1, 0, 1), Hit('oh8', 1, 0.5, 0.4, 0.15), Hit('lt8', 1, 0.75, 0.3, 0), Hit('cp8', 2, 1, 0.4, -0.1),
+        Hit('ch8', 0.25, 0, 0.16, -0.4), Hit('rs8', 3, 1.25, 0.3, 0.4), Hit('cb8', 16, 14.5, 0.2, -0.3),
+      ],
+      'Skeleton': [ // almost nothing: kick, off-beat hat, and a rim on a seven-beat cycle
+        Hit('bd7', 1, 0, 1), Hit('ch7', 1, 0.5, 0.4, 0.2), Hit('rs7', 7, 3.5, 0.35, -0.3), Hit('shaker', 1, 0.25, 0.15, 0.45),
+      ],
+    }],
+    ['Dub techno', {
+      'Dub pulse': [ // soft kick, wide hats and a lonely rim for the reverb to carry
+        Hit('bd8', 1, 0, 0.9), Hit('oh8', 1, 0.5, 0.3, 0.25), Hit('ch8', 0.5, 0.25, 0.14, -0.45), Hit('rs8', 4, 2.75, 0.35, 0.35),
+        Hit('shaker', 0.25, 0, 0.14, 0.5), Hit('cp8', 4, 3, 0.3, -0.15),
+      ],
+      'Fog': [ // half-time haze
+        Hit('kick', 1, 0, 0.9), Hit('oh8', 1, 0.5, 0.25, -0.2), Hit('cp8', 4, 2, 0.4, 0.1), Hit('rs8', 1.5, 0.5, 0.25, 0.4),
+        Hit('shaker', 0.5, 0.25, 0.16, -0.5), Hit('lt8', 8, 7.25, 0.25, 0),
+      ],
+      'Echo chamber': [ // dotted rims and claves that sound like a tape delay
+        Hit('bd8', 1, 0, 0.95), Hit('rs8', 0.75, 0.5, 0.28, 0.4), Hit('cl8', 0.75, 0.75, 0.18, -0.4), Hit('oh8', 2, 0.5, 0.25, 0.15),
+        Hit('tm7', 3, 1.5, 0.3, -0.2), Hit('ch8', 0.5, 0.25, 0.12, 0.5),
+      ],
+    }],
+    ['Microhouse', {
+      'Shuffle': [ // swung shakers and tambourine over a deep-house skeleton
+        Hit('bd7', 1, 0, 1), Hit('oh7', 1, 0.5, 0.3, 0.2), Hit('cp7', 2, 1, 0.45, -0.1), Hit('shaker', 1, SW, 0.25, 0.4),
+        Hit('shaker', 1, 0, 0.18, 0.4), Hit('tb7', 2, 1 + SW, 0.18, -0.45), Hit('rs7', 4, 3.25, 0.3, 0.3), Hit('cb7', 8, 6.5, 0.2, -0.3),
+      ],
+      'Glitch house': [ // rims in dotted eighths, claves in fives: never the same bar twice
+        Hit('kick', 1, 0, 1), Hit('rs8', 0.75, 0, 0.3, 0.35), Hit('cl8', 1.25, 0.5, 0.28, -0.4), Hit('ch8', 0.5, 0.25, 0.25, 0.2),
+        Hit('cp8', 4, 3.75, 0.35, -0.15), Hit('oh8', 2, 1.5, 0.22, 0.45),
+      ],
+      'Afterhours': [ // deep and late: ghost snare, cowbell in threes
+        Hit('bd8', 1, 0, 1), Hit('oh8', 1, 0.5, 0.32, 0.2), Hit('ch8', 0.25, 0, 0.13, -0.35), Hit('sd8', 4, 3.75, 0.25, 0.1),
+        Hit('cb8', 3, 0.75, 0.2, -0.4), Hit('shaker', 0.5, 0.25, 0.18, 0.45), Hit('cp8', 2, 1, 0.3, -0.1),
+      ],
+    }],
+    ['Lo-fi', {
+      'Dusty': lift(3, [ // boom-bap with swung hats
+        Hit('bd8', 4, 0, 1), Hit('sd8', 2, 1, 0.7, 0.05), Hit('bd8', 4, 2.5, 0.8), Hit('ch8', 1, 0, 0.32, -0.25),
+        Hit('ch8', 1, SW, 0.22, -0.25), Hit('shaker', 1, 0.5, 0.16, 0.45), Hit('rs8', 8, 7.75, 0.3, 0.3), Hit('oh8', 8, 3 + SW, 0.2, 0.2),
+      ]),
+      'Tape bench': lift(3.5, [ // rimshot backbeat, lazy kick
+        Hit('bd7', 4, 0, 1), Hit('rs7', 2, 1, 0.5, 0.1), Hit('bd7', 4, 2.75, 0.75), Hit('ch7', 1, 0, 0.25, -0.3),
+        Hit('ch7', 1, SW, 0.18, -0.3), Hit('tb7', 2, 1 + SW, 0.15, 0.45), Hit('cp7', 4, 3, 0.3, -0.1), Hit('oh7', 8, 7 + SW, 0.18, 0.3),
+      ]),
+      'Late night': lift(4.5, [ // half-time, lots of room
+        Hit('bd8', 8, 0, 1), Hit('sd8', 4, 2, 0.65, 0.05), Hit('bd8', 8, 5.5, 0.8), Hit('ch8', 1, 0, 0.26, -0.3),
+        Hit('ch8', 1, SW, 0.18, -0.3), Hit('shaker', 1, 0.75, 0.15, 0.4), Hit('cl8', 8, 6.75, 0.25, 0.35),
+      ]),
+      'Rainy window': lift(5, [ // the soft Pulse kit, swung and gentle
+        Hit('kick', 4, 0, 0.9), Hit('clap', 2, 1, 0.45, 0.05), Hit('kick', 4, 2.5, 0.7), Hit('hat', 1, 0, 0.3, -0.3),
+        Hit('hat', 1, SW, 0.2, -0.3), Hit('shaker', 2, 1 + SW, 0.2, 0.45),
+      ]),
+    }],
+    ['Ambient', {
+      'Heartbeat': lift(3, [ // lub-dub, with things around it in slow, different cycles
+        Hit('kick', 4, 0, 0.75), Hit('kick', 4, 0.5, 0.45), Hit('shaker', 2, 1, 0.18, 0.4), Hit('hat', 3, 1.5, 0.14, -0.5),
+        Hit('lt8', 8, 6, 0.25, 0.1),
+      ]),
+      'Drips': lift(10.5, [ // clicks on cycles of 5, 7, 9 and 13 sixteenths: they line up only now and then
+        Hit('cl8', 1.25, 0, 0.3, -0.35), Hit('rs8', 1.75, 0.5, 0.25, 0.35), Hit('cl8', 2.25, 1, 0.22, 0.6), Hit('ch8', 3.25, 0.25, 0.16, -0.6),
+        Hit('shaker', 2.75, 0.75, 0.15, 0.2), Hit('kick', 8, 0, 0.5),
+      ]),
+      'Breath': lift(10.5, [ // slow swells of noise, a far-off kick
+        Hit('shaker', 4, 0, 0.25, -0.3), Hit('shaker', 3, 1, 0.2, 0.35), Hit('hat', 5, 2, 0.14, 0.55), Hit('tb7', 7, 3, 0.12, -0.55),
+        Hit('kick', 8, 0, 0.5), Hit('lt8', 6, 4.5, 0.2, 0),
+      ]),
+      'Glacier': lift(9, [ // very slow: low toms and bells far apart
+        Hit('kick', 8, 0, 0.6), Hit('tm7', 6, 3, 0.28, -0.25), Hit('cb7', 10, 5, 0.14, 0.4), Hit('ch8', 1.5, 0.75, 0.1, -0.5),
+        Hit('shaker', 5, 2.5, 0.15, 0.3),
+      ]),
+      'Music for clicks': lift(6, [ // two identical claves that drift apart and back (more Drift, more phasing)
+        Hit('cl8', 0.5, 0, 0.25, -0.6), Hit('cl8', 0.5, 0, 0.25, 0.6), Hit('rs8', 1.5, 0.5, 0.2, 0), Hit('kick', 4, 0, 0.55),
+        Hit('ch8', 0.75, 0.25, 0.1, 0.3),
+      ]),
+    }],
+  ];
+  const PRESETS = Object.assign({}, ...GROUPED.map(([, p]) => p));
 
   // ---------- settings ----------
   const SLIDERS = [
@@ -81,9 +180,10 @@ import { session } from '../../packages/core-audio/session.js';
     el.value = S[s.id]; $('#o-' + s.id).textContent = s.fmt(S[s.id]);
     el.addEventListener('input', () => { S[s.id] = +el.value; $('#o-' + s.id).textContent = s.fmt(S[s.id]); if (s.id === 'count') loadPreset(); else { apply(); if (s.id === 'volume') syncMixer(); } save(); });
   }
-  $('#preset').innerHTML = Object.keys(PRESETS).map((n) => `<option>${n}</option>`).join('');
+  $('#preset').innerHTML = GROUPED.map(([g, p]) => `<optgroup label="${g}">${Object.keys(p).map((n) => `<option>${n}</option>`).join('')}</optgroup>`).join('');
   $('#preset').value = S.preset;
-  $('#preset').addEventListener('change', (e) => { S.preset = e.target.value; loadPreset(); save(); });
+  // A new pattern brings all its circles (the Circles slider can thin it out again).
+  $('#preset').addEventListener('change', (e) => { S.preset = e.target.value; S.count = PRESETS[S.preset].length; $('#s-count').value = S.count; $('#o-count').textContent = S.count; loadPreset(); save(); });
   $('#tune').addEventListener('click', () => { $('#mix').classList.remove('open'); $('#sheet').classList.toggle('open'); });
   $('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
   $('#realign').addEventListener('click', () => { node?.port.postMessage({ type: 'realign' }); });
@@ -152,7 +252,7 @@ import { session } from '../../packages/core-audio/session.js';
     const mix = mixFor(S.preset);
     bodies = PRESETS[S.preset].slice(0, Math.round(S.count)).map((b, i) => {
       const x = { ...b };
-      x.db = Math.min(12, +(20 * Math.log10(b.gain / (VOICES[b.voice]?.base ?? b.gain))).toFixed(1));
+      x.db = Math.min(12, +(20 * Math.log10(b.g)).toFixed(1));
       const o = mix[i];
       if (o?.voice && VOICES[o.voice] && o.voice !== b.voice) x.voice = o.voice;
       if (o?.db != null) x.db = o.db;
@@ -375,6 +475,7 @@ import { session } from '../../packages/core-audio/session.js';
       node.connect(dry).connect(fx);
       node.connect(conv).connect(wet).connect(fx);
       fx.connect(master.input);
+      window.__soundfield = { ctx, out: fx }; // for the loudness tests
       node.port.onmessage = (e) => { if (e.data.type === 'state') st = e.data; };
       apply();
       autoSuspend(ctx);
@@ -408,7 +509,7 @@ import { session } from '../../packages/core-audio/session.js';
   }
   const toggleRun = () => (session?.linked ? session.setRunning(!running) : setRunning(!running));
   $('#stop').addEventListener('click', toggleRun);
-  addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); toggleRun(); } });
+  window.__transportToggle = toggleRun; // the space bar (packages/core-audio/session.js)
 
   // ---------- kill switch ----------
   function setMute(on) {

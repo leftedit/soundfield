@@ -75,6 +75,7 @@ import { SOUNDS, params } from './sounds.js';
     if (playing) { send(patMsg(i, true)); pendingSlot = i === playingSlot ? null : i; } else { send(patMsg(i)); playingSlot = i; }
   });
   iconBtn($('#play'), 'play', 'Play');
+  window.__transportToggle = () => $('#play').click(); // the space bar (packages/core-audio/session.js)
   function showPlaying() { iconBtn($('#play'), playing ? 'stop' : 'play', playing ? 'Stop' : 'Play'); $('#play').setAttribute('aria-pressed', String(playing)); }
   $('#play').addEventListener('click', () => {
     if (!ready) return;
