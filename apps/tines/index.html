@@ -18,6 +18,8 @@
 #pads button{min-height:64px;border-radius:14px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;touch-action:none;background:color-mix(in srgb,var(--bg2) 90%,transparent);line-height:1.15}
 #pads button b{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #pads button small{font-size:11.5px;color:var(--dim)}
+#pads button{position:relative}#pads button i{display:none;position:absolute;top:4px;left:7px;font:500 10.5px/1 ui-monospace,monospace;font-style:normal;color:var(--dim)}
+@media (hover:hover) and (pointer:fine){#pads button i{display:block}}#pads button.on i{color:inherit;opacity:.6}
 #pads button.on{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
 #pads button.on small{color:var(--on-acc);opacity:.7}
 #pads button.next{border-color:var(--acc);border-style:dashed}
@@ -55,7 +57,7 @@
 <div id="intro"><div class="card">
   <h1>Tines</h1>
   <p>A warm, worn electric piano: the chords of the key on pads, strings to strum, tape wobble and dust.</p>
-  <ul><li>Tap a pad for a chord; 7ths and 9ths for that lo-fi colour.</li><li>Swipe across the strings to strum it.</li><li>Pick a progression and it plays itself, on the beat.</li></ul>
+  <ul><li>Tap a pad for a chord; 7ths and 9ths for that lo-fi colour.</li><li>Swipe across the strings to strum it.</li><li>Pick a progression and it plays itself, on the beat.</li><li>On a computer keyboard: 1–9 play the chord pads (hold the key to let it ring), Z X C V B N , . / and Q to ] are the strings from low to high, ↑ and ↓ strum, H toggles Hold, Shift plays harder.</li></ul>
   <button id="begin" type="button">Begin</button><div id="err" role="status"></div>
 </div></div>
 <script type="module" src="./tines.js"></script>

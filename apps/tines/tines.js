@@ -93,7 +93,7 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     const n = sc().length; chords = Array.from({ length: n }, (_, d) => chord(d));
     cur = Math.min(cur, n - 1);
     $('#pads').style.setProperty('--cols', n > 5 ? Math.ceil(n / 2) : n);
-    $('#pads').innerHTML = chords.map((c, d) => `<button type="button" data-d="${d}" aria-label="${c.name}"><b>${c.name}</b><small>${c.roman}</small></button>`).join('');
+    $('#pads').innerHTML = chords.map((c, d) => `<button type="button" data-d="${d}" aria-label="${c.name}">${d < 9 ? `<i aria-hidden="true">${d + 1}</i>` : ''}<b>${c.name}</b><small>${c.roman}</small></button>`).join('');
     syncPads(); layoutStrings(); syncSelects(); reschedule();
   }
   function syncPads() { $('#pads').querySelectorAll('button').forEach((b, d) => { b.classList.toggle('on', padNotes.size > 0 && d === cur); b.classList.toggle('next', d === progAt); }); }
@@ -145,6 +145,36 @@ import { session, followTransport } from '../../packages/core-audio/session.js';
     send({ type: 'on', id, f: midiToHz(s.m), vel, pan: clamp((s.x / W - 0.5) * 0.8, -0.4, 0.4) }); s.hit = performance.now(); s.amp = vel;
   }
   addEventListener('resize', layout);
+
+  // ---------- computer keyboard: 1–9 play the pads, two letter rows are the strings, arrows strum ----------
+  // Keys by position (e.code), so they sit in the same place on any layout. M is left out: it mutes.
+  const STRING_KEYS = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'Comma', 'Period', 'Slash', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight'];
+  const typingIn = (t) => t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName));
+  let keyPad = null; // the digit holding a chord down
+  addEventListener('keydown', (e) => {
+    if (!node || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+    const vel = e.shiftKey ? 0.95 : 0.72; // Shift plays harder
+    const dm = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (dm) {
+      e.preventDefault(); if (e.repeat) return; const d = +dm[1] - 1; if (!chords[d]) return;
+      if (S.hold && padNotes.size && cur === d && keyPad == null && downPad == null) { releaseChord(); return; }
+      keyPad = d; playChord(d, vel); return;
+    }
+    const si = STRING_KEYS.indexOf(e.code);
+    if (si >= 0) { e.preventDefault(); if (!e.repeat && strings[si]) pluck(strings[si], vel - 0.05); return; }
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { // strum the strings, low to high or high to low
+      e.preventDefault(); if (e.repeat) return;
+      const list = e.code === 'ArrowUp' ? strings : [...strings].reverse();
+      list.forEach((st, k) => setTimeout(() => pluck(st, vel - 0.12), k * 18));
+      return;
+    }
+    if (e.code === 'KeyH' && !e.repeat) { e.preventDefault(); $('#hold').click(); }
+  });
+  addEventListener('keyup', (e) => {
+    const dm = /^(?:Digit|Numpad)([1-9])$/.exec(e.code); if (!dm || keyPad !== +dm[1] - 1) return;
+    keyPad = null; if (!S.hold && downPad == null && cur === +dm[1] - 1) releaseChord();
+  });
+  addEventListener('blur', () => { if (keyPad != null) { keyPad = null; if (!S.hold && downPad == null) releaseChord(); } });
   const fingers = new Map();
   cv.addEventListener('pointerdown', (e) => {
     if (!node || e.clientY < top - 20 || e.clientY > H - bot) return;
