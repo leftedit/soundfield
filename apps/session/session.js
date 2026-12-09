@@ -240,6 +240,7 @@ import { epochNow } from '../../packages/core-audio/session.js';
       const k = $('#pan-' + a.id); k.firstElementChild.style.transform = `rotate(${m.pan * 135}deg)`; k.setAttribute('aria-valuenow', String(Math.round(m.pan * 100))); k.setAttribute('aria-valuetext', fmtPan(m.pan));
     }
     $('#lo-master').textContent = fmtDb(S.masterDb); placeFader('master', S.masterDb);
+    $('#mixEmpty').hidden = APPS.some((a) => isOpen(a.id));
   }
   function placeFader(id, db) {
     $('#cap-' + id).style.top = `${(1 - dbToPos(db)) * 100}%`;
@@ -247,11 +248,11 @@ import { epochNow } from '../../packages/core-audio/session.js';
   }
   const changed = () => { S.save(); if (ctx) applyAll(); syncMix(); };
   for (const a of APPS) {
-    const m = S.mix[a.id];
-    dragCtl($('#f-' + a.id), { get: () => dbToPos(m.db), set: (v) => { m.db = snapDb(posToDb(v)); changed(); }, reset: () => { m.db = 0; changed(); } });
-    dragCtl($('#pan-' + a.id), { get: () => (m.pan + 1) / 2, set: (v) => { m.pan = Math.abs(v * 2 - 1) < 0.03 ? 0 : v * 2 - 1; changed(); }, reset: () => { m.pan = 0; changed(); }, span: 120, both: true });
-    $('#m-' + a.id).addEventListener('click', () => { m.muted = !m.muted; changed(); });
-    $('#s-' + a.id).addEventListener('click', () => { m.solo = !m.solo; changed(); });
+    const m = () => S.mix[a.id]; // looked up each time: Start fresh replaces these objects
+    dragCtl($('#f-' + a.id), { get: () => dbToPos(m().db), set: (v) => { m().db = snapDb(posToDb(v)); changed(); }, reset: () => { m().db = 0; changed(); } });
+    dragCtl($('#pan-' + a.id), { get: () => (m().pan + 1) / 2, set: (v) => { m().pan = Math.abs(v * 2 - 1) < 0.03 ? 0 : v * 2 - 1; changed(); }, reset: () => { m().pan = 0; changed(); }, span: 120, both: true });
+    $('#m-' + a.id).addEventListener('click', () => { m().muted = !m().muted; changed(); });
+    $('#s-' + a.id).addEventListener('click', () => { m().solo = !m().solo; changed(); });
   }
   const MASTER_MAX = dbToPos(6);
   dragCtl($('#f-master'), { get: () => dbToPos(S.masterDb), set: (v) => { S.masterDb = snapDb(posToDb(Math.min(v, MASTER_MAX))); changed(); }, reset: () => { S.masterDb = 0; changed(); } });

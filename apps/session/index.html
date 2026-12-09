@@ -62,6 +62,8 @@ h3.sub{font-size:13px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-tr
 #mix h2{color:var(--cink)}
 #mix button{color:var(--cink);background:rgba(255,255,255,.45);border-color:var(--cline)}
 #mix .hint{color:var(--cdim)}
+.strip[hidden]{display:none}
+#mixEmpty{margin:0 0 10px;opacity:.7}
 #channels{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;overscroll-behavior-x:contain}
 #channels>:first-child{margin-left:auto}#channels>:last-child{margin-right:auto} /* centred, but scrolls to both ends when there are many */
 .strip{flex:1 1 84px;max-width:104px;min-width:80px;display:grid;grid-template-rows:26px 44px 16px 38px 250px 18px;gap:6px;background:#e2d6bf;border:1px solid var(--cline);border-radius:12px;padding:8px 6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
@@ -104,7 +106,8 @@ h3.sub{font-size:13px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-tr
 <div id="viewport"><div id="track"></div></div>
 <section id="mix" class="sheet" aria-label="Mixer">
   <h2>Mix <button id="mixDone" type="button">Done</button></h2>
-  <div id="channels"></div>
+  <p id="mixEmpty" class="hint">No instruments in the session yet. Add one from its tab and its strip appears here, beside Master.</p>
+<div id="channels"></div>
   <p class="hint">One strip per instrument: pan, mute (M), solo (S) and level. Drag knobs and faders up or down; double-tap to reset. Master sets the whole session. Each instrument's own mute button also silences its strip.</p>
 </section>
 <section id="set" class="sheet" aria-label="Tempo and key">
